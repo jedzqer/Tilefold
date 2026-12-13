@@ -144,6 +144,20 @@ int main() {
             Check(changes == 1 && tf::cfg::LoadSettings().labelColor == tf::cfg::LabelColor::Black,
                   "resized settings remains functional and saves in isolated directory");
         }
+        auto changeAppearance = [&](int id, int original, int next) {
+            HWND box = GetDlgItem(window, id);
+            Check(box && SendMessageW(box, CB_GETCURSEL, 0, 0) == original,
+                  "folder appearance preserves original defaults");
+            SendMessageW(box, CB_SETCURSEL, next, 0);
+            SendMessageW(window, WM_COMMAND, MAKEWPARAM(id, CBN_SELCHANGE), reinterpret_cast<LPARAM>(box));
+        };
+        changeAppearance(1011, 86, 100);
+        changeAppearance(1014, 6, 0);
+        changeAppearance(1017, 16, 24);
+        const auto saved = tf::cfg::LoadSettings();
+        Check(changes == 4 && saved.folderTransparency == 100 &&
+              saved.panelTransparency == 0 && saved.folderRadius == 24,
+              "folder appearance changes apply and persist independently");
         Check(settings.Show(nullptr, GetModuleHandleW(nullptr), {}, {}, true),
               "opening existing settings restores its content size");
         GetWindowRect(window, &rect);

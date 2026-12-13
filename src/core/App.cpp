@@ -224,7 +224,7 @@ bool App::CreateControlWindow() {
 
 bool App::Initialize() {
     settings_ = cfg::LoadSettings();
-    widget::paint::SetLabelColor(settings_.labelColor);
+    widget::paint::SetAppearance(settings_);
     if (!cfg::AcquireLayoutFile()) {
         ::MessageBoxW(nullptr,
                       L"无法访问或写入桌面布局目录。请检查 data 目录权限，并确认没有其他 Tilefold 实例正在运行。",
@@ -1362,7 +1362,7 @@ bool App::OpenSettings(bool firstRun) {
     log::Info(L"托盘：打开设置窗口");
     return settingsWindow_.Show(controlWnd_, instance_, settings_, [this](const cfg::Settings& settings) {
         settings_ = settings;
-        widget::paint::SetLabelColor(settings_.labelColor);
+        widget::paint::SetAppearance(settings_);
         if (wheelHook_) tf::host::HideNativeIcons();
         for (auto& folder : folders_) folder->Invalidate();
         for (auto& icon : icons_) icon->Invalidate();

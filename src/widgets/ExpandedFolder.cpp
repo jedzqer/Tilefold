@@ -125,8 +125,8 @@ void ExpandedFolder::OnPaint(ID2D1DeviceContext* ctx, D2D1_SIZE_F size) {
     }
 
     // 卡片用深色玻璃：它下面可能是任何窗口，浅色玻璃会读不清
-    tf::layer::GlassRect(ctx, geo.card, tf::layer::style::kCornerRadius,
-                         D2D1::ColorF(0.07f, 0.08f, 0.09f, 0.94f),
+    tf::layer::GlassRect(ctx, geo.card, paint::FolderRadius(),
+                         D2D1::ColorF(0.07f, 0.08f, 0.09f, paint::PanelOpacity()),
                          D2D1::ColorF(1.0f, 1.0f, 1.0f, 0.22f));
 
     DrawHeader(ctx, geo);

@@ -18,7 +18,10 @@ inline constexpr float kNativeIconDip = 46.0f;
 
 // 按名称取稳定色相：同一个 app 每次都是同一个颜色（占位块用）
 D2D1_COLOR_F AccentFor(const std::wstring& name);
-void SetLabelColor(tf::cfg::LabelColor color);
+void SetAppearance(const tf::cfg::Settings& settings);
+float FolderOpacity();
+float PanelOpacity();
+float FolderRadius();
 D2D1_COLOR_F LabelColor(float alpha);
 
 // 首字：中文取一个字，英文取首字母大写

@@ -8,13 +8,16 @@
 namespace tf::widget::paint {
 
 namespace {
-tf::cfg::LabelColor g_labelColor = tf::cfg::LabelColor::Automatic;
+tf::cfg::Settings g_settings;
 }
 
-void SetLabelColor(tf::cfg::LabelColor color) { g_labelColor = color; }
+void SetAppearance(const tf::cfg::Settings& settings) { g_settings = settings; }
+float FolderOpacity() { return (100 - g_settings.folderTransparency) / 100.0f; }
+float PanelOpacity() { return (100 - g_settings.panelTransparency) / 100.0f; }
+float FolderRadius() { return static_cast<float>(g_settings.folderRadius); }
 
 D2D1_COLOR_F LabelColor(float alpha) {
-    return g_labelColor == tf::cfg::LabelColor::Black
+    return g_settings.labelColor == tf::cfg::LabelColor::Black
                ? D2D1::ColorF(0.0f, 0.0f, 0.0f, alpha)
                : D2D1::ColorF(1.0f, 1.0f, 1.0f, alpha);
 }

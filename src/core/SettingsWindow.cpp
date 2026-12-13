@@ -23,6 +23,9 @@ namespace {
 
 constexpr wchar_t kClassName[] = L"Tilefold.Settings";
 constexpr int kColorCombo = 1001;
+constexpr int kFolderTransparency = 1011;
+constexpr int kPanelTransparency = 1014;
+constexpr int kFolderRadius = 1017;
 constexpr int kAutostart = 1007;
 
 
@@ -56,7 +59,7 @@ void Rounded(HDC dc, RECT r, int diameter, COLORREF fill, COLORREF edge) {
 // Keep native selection and check state, customize the closed controls.
 LRESULT CALLBACK ControlProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp, UINT_PTR id, DWORD_PTR) {
     if (msg == WM_KEYDOWN && wp == VK_TAB) {
-        ::SetFocus(::GetDlgItem(::GetParent(hwnd), id == kAutostart ? kColorCombo : kAutostart));
+        ::SetFocus(::GetNextDlgTabItem(::GetParent(hwnd), hwnd, ::GetKeyState(VK_SHIFT) < 0));
         return 0;
     }
     if (msg == WM_NCDESTROY) ::RemoveWindowSubclass(hwnd, ControlProc, id);
@@ -165,6 +168,27 @@ bool SettingsWindow::Show(HWND owner, HINSTANCE instance, cfg::Settings settings
     ::SendMessageW(combo, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(L"白色"));
     ::SendMessageW(combo, CB_SETCURSEL, static_cast<WPARAM>(settings_.labelColor), 0);
     label(1003, L"根据桌面背景选择易读的颜色。");
+    auto numberCombo = [&](int id, int value, int maximum, int standard, const wchar_t* unit) {
+        HWND box = ::CreateWindowExW(0, WC_COMBOBOXW, L"", WS_CHILD | WS_VISIBLE | WS_TABSTOP |
+            CBS_DROPDOWNLIST | WS_VSCROLL, 0, 0, 0, 0, hwnd_,
+            reinterpret_cast<HMENU>(static_cast<INT_PTR>(id)), instance_, nullptr);
+        for (int i = 0; i <= maximum; ++i) {
+            auto text = std::format(L"{}{}{}", i, unit, i == standard ? L"（默认）" : L"");
+            ::SendMessageW(box, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(text.c_str()));
+        }
+        ::SendMessageW(box, CB_SETCURSEL, value, 0);
+        ::SetWindowSubclass(box, ControlProc, id, 0);
+    };
+    const cfg::Settings defaults{};
+    label(1009, L"桌面文件夹背景透明度");
+    label(1010, L"数值越高，越能看清壁纸。");
+    numberCombo(kFolderTransparency, settings_.folderTransparency, 100, defaults.folderTransparency, L"%");
+    label(1012, L"展开面板背景透明度");
+    label(1013, L"降低透明度可让文字更清晰。");
+    numberCombo(kPanelTransparency, settings_.panelTransparency, 100, defaults.panelTransparency, L"%");
+    label(1015, L"文件夹圆角半径");
+    label(1016, L"同时调整桌面文件夹和展开面板，0 为直角。");
+    numberCombo(kFolderRadius, settings_.folderRadius, 32, defaults.folderRadius, L" DIP");
     label(1005, L"登录时启动 Tilefold");
     label(1008, L"仅对当前 Windows 用户生效，无需管理员权限。");
     label(1006, L"Tilefold 会隐藏系统桌面图标。文件和快捷方式仍在原位置，Tilefold 只扫描和显示它们，不会移动文件。");
@@ -223,7 +247,7 @@ LRESULT SettingsWindow::WndProc(UINT msg, WPARAM wp, LPARAM lp) {
         HDC dc = reinterpret_cast<HDC>(wp);
         const int id = ::GetDlgCtrlID(reinterpret_cast<HWND>(lp));
         const auto bg = id == 1004 || id == 1006 ? kPage : kWhite;
-        ::SetTextColor(dc, id == 1003 || id == 1006 || id == 1008 ? RGB(88,94,103) : RGB(28,30,34));
+        ::SetTextColor(dc, id == 1003 || id == 1006 || id == 1008 || id == 1010 || id == 1013 || id == 1016 ? RGB(88,94,103) : RGB(28,30,34));
         ::SetBkColor(dc, bg);
         ::SetDCBrushColor(dc, bg);
         return reinterpret_cast<LRESULT>(::GetStockObject(DC_BRUSH));
@@ -232,7 +256,7 @@ LRESULT SettingsWindow::WndProc(UINT msg, WPARAM wp, LPARAM lp) {
         ::SetFocus(::GetDlgItem(hwnd_, kColorCombo));
         return 0;
     }
-    if (msg == WM_COMMAND && LOWORD(wp) == kColorCombo && HIWORD(wp) == CBN_SELCHANGE) {
+    if (msg == WM_COMMAND && HIWORD(wp) == CBN_SELCHANGE) {
         ApplySelection();
         return 0;
     }
@@ -354,9 +378,11 @@ void SettingsWindow::UpdateFont() {
         font = next;
     };
     update(heading_, 24, FW_SEMIBOLD, {1004});
-    update(hint_, 12, FW_NORMAL, {1003, 1006, 1008});
-    update(font_, 14, FW_NORMAL, {1002, 1005, kColorCombo, kAutostart});
-    ::SendDlgItemMessageW(hwnd_, kColorCombo, CB_SETITEMHEIGHT, static_cast<WPARAM>(-1),
+    update(hint_, 12, FW_NORMAL, {1003, 1006, 1008, 1010, 1013, 1016});
+    update(font_, 14, FW_NORMAL, {1002, 1005, kColorCombo, kAutostart, 1009, 1012, 1015,
+        kFolderTransparency, kPanelTransparency, kFolderRadius});
+    for (int id : {kColorCombo, kFolderTransparency, kPanelTransparency, kFolderRadius})
+        ::SendDlgItemMessageW(hwnd_, id, CB_SETITEMHEIGHT, static_cast<WPARAM>(-1),
                           dpi::Dip2Px(28, dpi::ScaleForWindow(hwnd_)));
 }
 
@@ -394,7 +420,7 @@ void SettingsWindow::LayoutControls() {
         const int headingHeight = textHeight(1004, width, 34);
         int y = margin + headingHeight + px(14);
         struct Placement { int id, x, top, w, h; };
-        Placement items[6]{};
+        Placement items[15]{};
         auto arrange = [&](int index, int title, int hint, int control, int preferred) {
             const int controlWidth = std::min(inner, px(preferred));
             const int available = stack ? inner : inner - controlWidth - px(16);
@@ -408,11 +434,14 @@ void SettingsWindow::LayoutControls() {
             items[index*3+1] = {hint, x, y + px(18) + titleHeight, available, hintHeight};
             items[index*3+2] = {control, stack ? x : x + inner - controlWidth,
                 y + (stack ? block + px(26) : (height - px(34)) / 2),
-                controlWidth, px(control == kColorCombo ? 150 : 34)};
+                controlWidth, px(control == kAutostart ? 34 : 240)};
             y += height + px(6);
         };
         arrange(0, 1002, 1003, kColorCombo, 186);
-        arrange(1, 1005, 1008, kAutostart, 78);
+        arrange(1, 1009, 1010, kFolderTransparency, 186);
+        arrange(2, 1012, 1013, kPanelTransparency, 186);
+        arrange(3, 1015, 1016, kFolderRadius, 186);
+        arrange(4, 1005, 1008, kAutostart, 78);
         const int footerHeight = textHeight(1006, width, 20);
         contentHeight_ = y + px(12) + footerHeight + margin;
         scroll_ = std::clamp(scroll_, 0, std::max(0, contentHeight_ - static_cast<int>(client.bottom)));
@@ -442,6 +471,12 @@ void SettingsWindow::ApplySelection() {
     HWND combo = ::GetDlgItem(hwnd_, kColorCombo);
     const LRESULT selected = ::SendMessageW(combo, CB_GETCURSEL, 0, 0);
     if (selected < 0 || selected > 2) return;
+    auto selection = [&](int id) {
+        return static_cast<int>(::SendDlgItemMessageW(hwnd_, id, CB_GETCURSEL, 0, 0));
+    };
+    settings_.folderTransparency = selection(kFolderTransparency);
+    settings_.panelTransparency = selection(kPanelTransparency);
+    settings_.folderRadius = selection(kFolderRadius);
     settings_.labelColor = static_cast<cfg::LabelColor>(selected);
     if (applying_) return;
     if (cfg::SaveSettings(settings_) && changed_) changed_(settings_);

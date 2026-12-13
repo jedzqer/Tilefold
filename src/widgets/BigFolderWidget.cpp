@@ -394,8 +394,8 @@ void BigFolderWidget::OnPaint(ID2D1DeviceContext* ctx, D2D1_SIZE_F size) {
     const float cardH = std::max(1.0f, size.height - labelBandDip_);
     const D2D1_SIZE_F card = D2D1::SizeF(size.width, cardH);
     const D2D1_RECT_F body = D2D1::RectF(0.5f, 0.5f, card.width - 0.5f, cardH - 0.5f);
-    tf::layer::GlassRect(ctx, body, tf::layer::style::kCornerRadius,
-                         D2D1::ColorF(1.0f, 1.0f, 1.0f, 0.14f),
+    tf::layer::GlassRect(ctx, body, paint::FolderRadius(),
+                         D2D1::ColorF(1.0f, 1.0f, 1.0f, paint::FolderOpacity()),
                          D2D1::ColorF(1.0f, 1.0f, 1.0f, 0.12f));
 
     const Geo geo = ComputeGeo(card);

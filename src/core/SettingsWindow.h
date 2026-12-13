@@ -27,7 +27,7 @@ private:
     void UpdateFont();
     void ScrollTo(int position);
     ULONG_PTR graphicsToken_ = 0;
-    RECT cards_[2]{};
+    RECT cards_[5]{};
     HFONT heading_ = nullptr;
     HFONT hint_ = nullptr;
     HFONT font_ = nullptr;

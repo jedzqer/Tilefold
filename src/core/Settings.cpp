@@ -27,6 +27,13 @@ Settings LoadSettings() {
     if (value <= static_cast<UINT>(LabelColor::White)) {
         settings.labelColor = static_cast<LabelColor>(value);
     }
+    auto readAppearance = [&](const wchar_t* key, int fallback, UINT maximum) {
+        const UINT number = ::GetPrivateProfileIntW(L"appearance", key, fallback, path.c_str());
+        return number <= maximum ? static_cast<int>(number) : fallback;
+    };
+    settings.folderTransparency = readAppearance(L"folderTransparency", settings.folderTransparency, 100);
+    settings.panelTransparency = readAppearance(L"panelTransparency", settings.panelTransparency, 100);
+    settings.folderRadius = readAppearance(L"folderRadius", settings.folderRadius, 32);
     settings.onboardingComplete = ::GetPrivateProfileIntW(
         L"desktop", L"onboardingComplete", 0, path.c_str()) != 0;
     return settings;
@@ -45,7 +52,14 @@ bool SaveSettings(const Settings& settings) {
     const bool onboardingSaved = ::WritePrivateProfileStringW(
         L"desktop", L"onboardingComplete", settings.onboardingComplete ? L"1" : L"0",
         path.c_str()) != FALSE;
-    return colorSaved && onboardingSaved;
+    auto saveAppearance = [&](const wchar_t* key, int number) {
+        return ::WritePrivateProfileStringW(L"appearance", key, std::to_wstring(number).c_str(),
+                                             path.c_str()) != FALSE;
+    };
+    return colorSaved && onboardingSaved &&
+           saveAppearance(L"folderTransparency", settings.folderTransparency) &&
+           saveAppearance(L"panelTransparency", settings.panelTransparency) &&
+           saveAppearance(L"folderRadius", settings.folderRadius);
 }
 
 namespace {

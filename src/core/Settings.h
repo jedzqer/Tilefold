@@ -9,6 +9,9 @@ enum class LabelColor { Automatic = 0, Black = 1, White = 2 };
 struct Settings {
     LabelColor labelColor = LabelColor::Automatic;
     bool onboardingComplete = false;
+    int folderTransparency = 86;
+    int panelTransparency = 6;
+    int folderRadius = 16;
 };
 
 std::wstring SettingsPath();
