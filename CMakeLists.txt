@@ -1,10 +1,10 @@
 cmake_minimum_required(VERSION 3.20)
-project(Tilefold VERSION 1.0.1 LANGUAGES CXX RC)
+project(Tilefold VERSION 1.0.2 LANGUAGES CXX RC)
 
 # 发布标签：beta / rc1 / 留空 = 正式版。
 # 只影响对外显示的名字与安装包文件名；WiX 的 ProductVersion 必须是纯数字 x.y.z，
 # 所以包版本号继续用 PROJECT_VERSION，标签只挂在显示名上。
-set(TILEFOLD_RELEASE_TAG "-beta")
+set(TILEFOLD_RELEASE_TAG "")
 set(TILEFOLD_DISPLAY_VERSION "${PROJECT_VERSION}${TILEFOLD_RELEASE_TAG}")
 
 configure_file(src/app.manifest.in "${CMAKE_CURRENT_BINARY_DIR}/app.manifest" @ONLY)

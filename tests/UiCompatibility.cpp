@@ -123,6 +123,8 @@ int main() {
             GetWindowRect(GetDlgItem(window, id), &r);
             return r;
         };
+        Check(GetDlgItem(window, 1018) && bounds(1018).bottom <= bounds(1002).top,
+              "release button above settings");
         Check(bounds(1007).bottom <= bounds(1006).top, "footer follows startup control");
         // Force a viewport smaller than its content without changing the user's display.
         SetWindowPos(window, nullptr, 0, 0, 160, 100, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);

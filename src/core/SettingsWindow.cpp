@@ -1,6 +1,7 @@
 #include "core/SettingsWindow.h"
 
 #include <commctrl.h>
+#include <shellapi.h>
 #include <objidl.h>
 #include <gdiplus.h>
 #pragma comment(lib, "gdiplus.lib")
@@ -16,7 +17,7 @@
 
 // 由 CMakeLists.txt 定义；没定义时（比如单元测试目标）退回一个占位版本号。
 #ifndef TILEFOLD_DISPLAY_VERSION
-#define TILEFOLD_DISPLAY_VERSION L"1.0.1"
+#define TILEFOLD_DISPLAY_VERSION L"1.0.2"
 #endif
 
 namespace {
@@ -27,6 +28,8 @@ constexpr int kFolderTransparency = 1011;
 constexpr int kPanelTransparency = 1014;
 constexpr int kFolderRadius = 1017;
 constexpr int kAutostart = 1007;
+constexpr int kUpdates = 1018;
+constexpr wchar_t kReleasesUrl[] = L"https://github.com/jedzqer/Tilefold/releases/latest";
 
 
 constexpr COLORREF kPage = RGB(243, 245, 248);
@@ -158,6 +161,9 @@ bool SettingsWindow::Show(HWND owner, HINSTANCE instance, cfg::Settings settings
             0, 0, 0, 0, hwnd_, reinterpret_cast<HMENU>(static_cast<INT_PTR>(id)), instance_, nullptr);
     };
     label(1004, L"常规设置");
+    ::CreateWindowExW(0, L"BUTTON", L"GitHub 查看更新",
+        WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON,
+        0, 0, 0, 0, hwnd_, reinterpret_cast<HMENU>(static_cast<INT_PTR>(kUpdates)), instance_, nullptr);
     label(1002, L"桌面标签文字颜色");
     HWND combo = ::CreateWindowExW(0, WC_COMBOBOXW, L"", WS_CHILD | WS_VISIBLE | WS_TABSTOP |
                                    CBS_DROPDOWNLIST | WS_VSCROLL, 170, 20, 170, 120,
@@ -254,6 +260,12 @@ LRESULT SettingsWindow::WndProc(UINT msg, WPARAM wp, LPARAM lp) {
     }
     if (msg == WM_KEYDOWN && wp == VK_TAB) {
         ::SetFocus(::GetDlgItem(hwnd_, kColorCombo));
+        return 0;
+    }
+    if (msg == WM_COMMAND && LOWORD(wp) == kUpdates && HIWORD(wp) == BN_CLICKED) {
+        if (reinterpret_cast<INT_PTR>(::ShellExecuteW(hwnd_, L"open", kReleasesUrl,
+                                                     nullptr, nullptr, SW_SHOWNORMAL)) <= 32)
+            ::MessageBoxW(hwnd_, kReleasesUrl, L"无法打开浏览器，请手动访问", MB_OK | MB_ICONWARNING);
         return 0;
     }
     if (msg == WM_COMMAND && HIWORD(wp) == CBN_SELCHANGE) {
@@ -379,7 +391,7 @@ void SettingsWindow::UpdateFont() {
     };
     update(heading_, 24, FW_SEMIBOLD, {1004});
     update(hint_, 12, FW_NORMAL, {1003, 1006, 1008, 1010, 1013, 1016});
-    update(font_, 14, FW_NORMAL, {1002, 1005, kColorCombo, kAutostart, 1009, 1012, 1015,
+    update(font_, 14, FW_NORMAL, {kUpdates, 1002, 1005, kColorCombo, kAutostart, 1009, 1012, 1015,
         kFolderTransparency, kPanelTransparency, kFolderRadius});
     for (int id : {kColorCombo, kFolderTransparency, kPanelTransparency, kFolderRadius})
         ::SendDlgItemMessageW(hwnd_, id, CB_SETITEMHEIGHT, static_cast<WPARAM>(-1),
@@ -418,7 +430,10 @@ void SettingsWindow::LayoutControls() {
         const int inner = width - 2 * pad;
         const bool stack = inner < px(410);
         const int headingHeight = textHeight(1004, width, 34);
-        int y = margin + headingHeight + px(14);
+        const int linkWidth = std::min(width, px(148));
+        const bool stacked = width < px(280);
+        const int linkTop = stacked ? margin + headingHeight + px(6) : margin;
+        int y = linkTop + headingHeight + px(14);
         struct Placement { int id, x, top, w, h; };
         Placement items[15]{};
         auto arrange = [&](int index, int title, int hint, int control, int preferred) {
@@ -453,7 +468,10 @@ void SettingsWindow::LayoutControls() {
         ::GetClientRect(hwnd_, &updatedClient);
         if (updatedClient.right != client.right && pass < 2) continue;
         for (auto& card : cards_) ::OffsetRect(&card, 0, -scroll_);
-        ::MoveWindow(::GetDlgItem(hwnd_, 1004), margin, margin - scroll_, width, headingHeight, TRUE);
+        ::MoveWindow(::GetDlgItem(hwnd_, 1004), margin, margin - scroll_,
+                     stacked ? width : width - linkWidth - px(8), headingHeight, TRUE);
+        ::MoveWindow(::GetDlgItem(hwnd_, kUpdates), margin + width - linkWidth, linkTop - scroll_,
+                     linkWidth, headingHeight, TRUE);
         for (const auto& item : items)
             ::MoveWindow(::GetDlgItem(hwnd_, item.id), item.x, item.top - scroll_, item.w, item.h, TRUE);
         ::MoveWindow(::GetDlgItem(hwnd_, 1006), margin, y + px(12) - scroll_, width, footerHeight, TRUE);

@@ -6,7 +6,7 @@
 
 把编辑器、终端和浏览器收进「开发」，把播放器和游戏放进「下班」。常用图标直接点，偶尔用的滚一滚就能找到。随时拖动图标重新分组，文件始终留在原处。
 
-[下载便携版 ZIP](https://github.com/jedzqer/Tilefold/releases/download/v1.0.1-beta/Tilefold-1.0.1-beta-windows-x64.zip) · [下载安装版 MSI](https://github.com/jedzqer/Tilefold/releases/download/v1.0.1-beta/Tilefold-1.0.1-beta-windows-x64.msi) · Windows 11 x64 · 1.0.1 Beta · [MIT](LICENSE)
+[下载便携版 ZIP](https://github.com/jedzqer/Tilefold/releases/download/v1.0.2/Tilefold-1.0.2-windows-x64.zip) · [下载安装版 MSI](https://github.com/jedzqer/Tilefold/releases/download/v1.0.2/Tilefold-1.0.2-windows-x64.msi) · Windows 11 x64 · 1.0.2 · [MIT](LICENSE)
 
 ![三种桌面收纳文件夹的实际效果](docs/media/folders.png)
 
@@ -24,14 +24,14 @@
 2. **建组**　在桌面空白处右键选择「新建收纳文件夹」，输入名称。也可以直接按下鼠标中键。
 3. **拖入图标**　把桌面上的快捷方式拖进分组，单击图标就能启动。想单独摆放时，直接拖回桌面。
 
-双击托盘图标打开设置，可开启登录时自动启动。右键托盘图标选择「退出」即可回到系统桌面。
+双击托盘图标打开设置，可开启登录时自动启动，点击「GitHub 查看更新」可查看最新正式版。右键托盘图标选择「退出」即可回到系统桌面。
 
 > Tilefold 运行时会隐藏系统桌面图标。正常退出后会重新显示它们，即使你原先选择了隐藏。
 
 ## 使用提示
 
-- **多屏**　当前源码新增了在鼠标所在屏幕上创建分组的功能。主屏放不下新图标时，会继续在其他屏幕找空位。所有屏幕都放满时，图标可能重叠。
+- **多屏**　新分组优先在鼠标所在屏幕创建。主屏放不下新图标时，会继续在其他屏幕找空位。所有屏幕都放满时，图标可能重叠。
 - **备份**　更新便携版前，请备份程序目录里的 `data` 文件夹。安装版数据保存在 `%LOCALAPPDATA%\Tilefold\data`。
-- **Beta 限制**　暂不支持从资源管理器直接拖入文件。部分第三方右键子菜单可能为空。不同缩放比例的多屏组合和热插拔仍需实机验证。
+- **已知限制**　暂不支持从资源管理器直接拖入文件。部分第三方右键子菜单可能为空。不同缩放比例的多屏组合和热插拔仍需实机验证。
 
 [开发指南](https://github.com/jedzqer/Tilefold/blob/HEAD/DEVELOPMENT.md) · [反馈问题](https://github.com/jedzqer/Tilefold/issues) · [MIT 许可证](LICENSE)
