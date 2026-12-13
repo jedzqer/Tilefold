@@ -105,8 +105,16 @@ int main() {
             Check(footer.top >= 0 && footer.bottom < client.bottom,
                   "last setting description and bottom padding are visible on open");
         }
+        auto bounds = [&](int id) {
+            RECT r{};
+            GetWindowRect(GetDlgItem(window, id), &r);
+            return r;
+        };
+        Check(bounds(1007).bottom <= bounds(1006).top, "footer follows startup control");
         // Force a viewport smaller than its content without changing the user's display.
         SetWindowPos(window, nullptr, 0, 0, 160, 100, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+        Check(bounds(1003).bottom <= bounds(1001).top && bounds(1008).bottom <= bounds(1007).top,
+              "narrow settings stack controls below descriptions");
         SCROLLINFO scroll{sizeof(scroll), SIF_ALL};
         GetScrollInfo(window, SB_VERT, &scroll);
         Check(scroll.nMax >= static_cast<int>(scroll.nPage), "small viewport exposes vertical scrolling");

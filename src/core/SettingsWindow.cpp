@@ -1,6 +1,10 @@
 #include "core/SettingsWindow.h"
 
 #include <commctrl.h>
+#include <objidl.h>
+#include <gdiplus.h>
+#pragma comment(lib, "gdiplus.lib")
+#pragma comment(lib, "comctl32.lib")
 
 #include <utility>
 #include <algorithm>
@@ -20,6 +24,97 @@ namespace {
 constexpr wchar_t kClassName[] = L"Tilefold.Settings";
 constexpr int kColorCombo = 1001;
 constexpr int kAutostart = 1007;
+
+
+constexpr COLORREF kPage = RGB(243, 245, 248);
+constexpr COLORREF kWhite = RGB(255, 255, 255);
+
+void Rounded(HDC dc, RECT r, int diameter, COLORREF fill, COLORREF edge) {
+    using namespace Gdiplus;
+    if (r.right <= r.left + 1 || r.bottom <= r.top + 1) return;
+    Graphics g(dc);
+    g.SetSmoothingMode(SmoothingModeAntiAlias);
+    // Center the one-pixel stroke on pixel centers to keep straight edges sharp.
+    const float x = r.left + 0.5f, y = r.top + 0.5f;
+    const float right = r.right - 0.5f, bottom = r.bottom - 0.5f;
+    const float d = std::min({diameter - 1.0f, right - x, bottom - y});
+    GraphicsPath path;
+    path.AddArc(x, y, d, d, 180, 90);
+    path.AddArc(right - d, y, d, d, 270, 90);
+    path.AddArc(right - d, bottom - d, d, d, 0, 90);
+    path.AddArc(x, bottom - d, d, d, 90, 90);
+    path.CloseFigure();
+    Color color;
+    color.SetFromCOLORREF(fill);
+    SolidBrush brush(color);
+    g.FillPath(&brush, &path);
+    color.SetFromCOLORREF(edge);
+    Pen pen(color, 1.0f);
+    g.DrawPath(&pen, &path);
+}
+
+// Keep native selection and check state, customize the closed controls.
+LRESULT CALLBACK ControlProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp, UINT_PTR id, DWORD_PTR) {
+    if (msg == WM_KEYDOWN && wp == VK_TAB) {
+        ::SetFocus(::GetDlgItem(::GetParent(hwnd), id == kAutostart ? kColorCombo : kAutostart));
+        return 0;
+    }
+    if (msg == WM_NCDESTROY) ::RemoveWindowSubclass(hwnd, ControlProc, id);
+    if (msg != WM_PAINT && msg != WM_PRINTCLIENT) {
+        auto result = ::DefSubclassProc(hwnd, msg, wp, lp);
+        if (msg == WM_SETFOCUS || msg == WM_KILLFOCUS || msg == BM_SETCHECK ||
+            msg == CB_SETCURSEL || msg == WM_LBUTTONUP || msg == WM_KEYUP)
+            ::InvalidateRect(hwnd, nullptr, FALSE);
+        return result;
+    }
+    PAINTSTRUCT ps{};
+    HDC dc = msg == WM_PAINT ? ::BeginPaint(hwnd, &ps) : reinterpret_cast<HDC>(wp);
+    const int saved = ::SaveDC(dc);
+    const float scale = tf::dpi::ScaleForWindow(hwnd);
+    auto px = [scale](int v) { return tf::dpi::Dip2Px(v, scale); };
+    RECT r{};
+    ::GetClientRect(hwnd, &r);
+    const bool focus = ::GetFocus() == hwnd;
+    constexpr COLORREF accent = RGB(0, 103, 192);
+    ::FillRect(dc, &r, static_cast<HBRUSH>(::GetStockObject(WHITE_BRUSH)));
+    ::SetBkMode(dc, TRANSPARENT);
+    ::SelectObject(dc, reinterpret_cast<HFONT>(::SendMessageW(hwnd, WM_GETFONT, 0, 0)));
+    const int mid = r.bottom / 2;
+    RECT label = r;
+    if (id == kAutostart) {
+        const bool on = ::SendMessageW(hwnd, BM_GETCHECK, 0, 0) == BST_CHECKED;
+        const int right = r.right - px(3);
+        RECT track{right - px(40), mid - px(10), right, mid + px(10)};
+        constexpr COLORREF gray = RGB(95, 99, 105);
+        Rounded(dc, track, px(20), on ? accent : kWhite, on ? accent : gray);
+        const int x = on ? right - px(10) : track.left + px(10);
+        const int radius = px(6);
+        Rounded(dc, {x-radius, mid-radius, x+radius, mid+radius}, radius*2,
+                on ? kWhite : gray, on ? kWhite : gray);
+        label.right = track.left - px(10);
+        ::DrawTextW(dc, on ? L"开" : L"关", -1, &label, DT_SINGLELINE | DT_VCENTER | DT_RIGHT);
+        if (focus) ::DrawFocusRect(dc, &r);
+    } else {
+        Rounded(dc, r, px(9), kWhite, focus ? accent : RGB(195, 199, 205));
+        wchar_t value[80]{};
+        ::GetWindowTextW(hwnd, value, 80);
+        label.left += px(11);
+        label.right -= px(28);
+        ::DrawTextW(dc, value, -1, &label, DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
+        const int x = r.right - px(16);
+        Gdiplus::Graphics g(dc);
+        g.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
+        Gdiplus::Pen pen(Gdiplus::Color(50, 50, 50), 1.25f * scale);
+        pen.SetLineJoin(Gdiplus::LineJoinRound);
+        pen.SetLineCap(Gdiplus::LineCapRound, Gdiplus::LineCapRound, Gdiplus::DashCapFlat);
+        const Gdiplus::Point points[] = {{x - px(4), mid - px(2)}, {x, mid + px(2)},
+                                         {x + px(4), mid - px(2)}};
+        g.DrawLines(&pen, points, 3);
+    }
+    ::RestoreDC(dc, saved);
+    if (msg == WM_PAINT) ::EndPaint(hwnd, &ps);
+    return 0;
+}
 
 }  // namespace
 
@@ -51,12 +146,16 @@ bool SettingsWindow::Show(HWND owner, HINSTANCE instance, cfg::Settings settings
                                    ? std::format(L"欢迎使用 Tilefold {}", TILEFOLD_DISPLAY_VERSION)
                                    : std::format(L"Tilefold 设置 {}", TILEFOLD_DISPLAY_VERSION);
     hwnd_ = ::CreateWindowExW(WS_EX_TOOLWINDOW, kClassName, title.c_str(),
-                              WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_THICKFRAME, CW_USEDEFAULT, CW_USEDEFAULT,
+                              WS_CLIPCHILDREN | WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_THICKFRAME, CW_USEDEFAULT, CW_USEDEFAULT,
                               380, 240, owner, nullptr, instance_, this);
     if (hwnd_ == nullptr) return false;
 
-    ::CreateWindowExW(0, L"STATIC", L"桌面标签文字颜色", WS_CHILD | WS_VISIBLE,
-                      20, 24, 145, 24, hwnd_, reinterpret_cast<HMENU>(1002), instance_, nullptr);
+    auto label = [&](int id, const wchar_t* text) {
+        ::CreateWindowExW(0, L"STATIC", text, WS_CHILD | WS_VISIBLE | SS_NOPREFIX,
+            0, 0, 0, 0, hwnd_, reinterpret_cast<HMENU>(static_cast<INT_PTR>(id)), instance_, nullptr);
+    };
+    label(1004, L"常规设置");
+    label(1002, L"桌面标签文字颜色");
     HWND combo = ::CreateWindowExW(0, WC_COMBOBOXW, L"", WS_CHILD | WS_VISIBLE | WS_TABSTOP |
                                    CBS_DROPDOWNLIST | WS_VSCROLL, 170, 20, 170, 120,
                                    hwnd_, reinterpret_cast<HMENU>(static_cast<INT_PTR>(kColorCombo)),
@@ -65,22 +164,18 @@ bool SettingsWindow::Show(HWND owner, HINSTANCE instance, cfg::Settings settings
     ::SendMessageW(combo, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(L"黑色"));
     ::SendMessageW(combo, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(L"白色"));
     ::SendMessageW(combo, CB_SETCURSEL, static_cast<WPARAM>(settings_.labelColor), 0);
-    ::CreateWindowExW(0, L"STATIC", L"选择适合当前桌面背景的文字颜色。",
-                      WS_CHILD | WS_VISIBLE, 20, 58, 320, 44, hwnd_, reinterpret_cast<HMENU>(1003), instance_, nullptr);
-    ::CreateWindowExW(0, L"STATIC",
-                      L"系统桌面图标已由 Tilefold 全面接管并隐藏；文件和快捷方式仍保留在桌面原位置，"
-                      L"Tilefold 只扫描并显示，不移动内容。",
-                      WS_CHILD | WS_VISIBLE, 20, 146, 330, 44, hwnd_,
-                      reinterpret_cast<HMENU>(1006), instance_, nullptr);
+    label(1003, L"根据桌面背景选择易读的颜色。");
+    label(1005, L"登录时启动 Tilefold");
+    label(1008, L"仅对当前 Windows 用户生效，无需管理员权限。");
+    label(1006, L"Tilefold 会隐藏系统桌面图标。文件和快捷方式仍在原位置，Tilefold 只扫描和显示它们，不会移动文件。");
     HWND autostart = ::CreateWindowExW(0, L"BUTTON", L"登录 Windows 时自动启动 Tilefold",
         WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_AUTOCHECKBOX | BS_MULTILINE,
         20, 224, 330, 30, hwnd_, reinterpret_cast<HMENU>(static_cast<INT_PTR>(kAutostart)),
         instance_, nullptr);
     ::SendMessageW(autostart, BM_SETCHECK,
         autostart::IsEnabled() ? BST_CHECKED : BST_UNCHECKED, 0);
-    ::CreateWindowExW(0, L"STATIC", L"仅为当前用户启用，不需要管理员权限。",
-        WS_CHILD | WS_VISIBLE, 20, 258, 330, 40, hwnd_,
-        reinterpret_cast<HMENU>(1008), instance_, nullptr);
+    ::SetWindowSubclass(combo, ControlProc, kColorCombo, 0);
+    ::SetWindowSubclass(autostart, ControlProc, kAutostart, 0);
 
     CenterAndFit();
     ::ShowWindow(hwnd_, SW_SHOWNORMAL);
@@ -109,6 +204,34 @@ LRESULT CALLBACK SettingsWindow::StaticWndProc(HWND hwnd, UINT msg, WPARAM wp, L
 }
 
 LRESULT SettingsWindow::WndProc(UINT msg, WPARAM wp, LPARAM lp) {
+    if (msg == WM_CREATE) {
+        Gdiplus::GdiplusStartupInput input;
+        return Gdiplus::GdiplusStartup(&graphicsToken_, &input, nullptr) == Gdiplus::Ok ? 0 : -1;
+    }
+    if (msg == WM_ERASEBKGND) return 1;
+    if (msg == WM_PAINT) {
+        PAINTSTRUCT ps{};
+        HDC dc = ::BeginPaint(hwnd_, &ps);
+        ::SetDCBrushColor(dc, kPage);
+        ::FillRect(dc, &ps.rcPaint, static_cast<HBRUSH>(::GetStockObject(DC_BRUSH)));
+        for (RECT card : cards_)
+            Rounded(dc, card, dpi::Dip2Px(16, dpi::ScaleForWindow(hwnd_)), kWhite, RGB(225, 228, 233));
+        ::EndPaint(hwnd_, &ps);
+        return 0;
+    }
+    if (msg == WM_CTLCOLORSTATIC) {
+        HDC dc = reinterpret_cast<HDC>(wp);
+        const int id = ::GetDlgCtrlID(reinterpret_cast<HWND>(lp));
+        const auto bg = id == 1004 || id == 1006 ? kPage : kWhite;
+        ::SetTextColor(dc, id == 1003 || id == 1006 || id == 1008 ? RGB(88,94,103) : RGB(28,30,34));
+        ::SetBkColor(dc, bg);
+        ::SetDCBrushColor(dc, bg);
+        return reinterpret_cast<LRESULT>(::GetStockObject(DC_BRUSH));
+    }
+    if (msg == WM_KEYDOWN && wp == VK_TAB) {
+        ::SetFocus(::GetDlgItem(hwnd_, kColorCombo));
+        return 0;
+    }
     if (msg == WM_COMMAND && LOWORD(wp) == kColorCombo && HIWORD(wp) == CBN_SELCHANGE) {
         ApplySelection();
         return 0;
@@ -159,7 +282,13 @@ LRESULT SettingsWindow::WndProc(UINT msg, WPARAM wp, LPARAM lp) {
     if (msg == WM_NCDESTROY) {
         const LRESULT result = ::DefWindowProcW(hwnd_, msg, wp, lp);
         hwnd_ = nullptr;
+        if (graphicsToken_) {
+            Gdiplus::GdiplusShutdown(graphicsToken_);
+            graphicsToken_ = 0;
+        }
         if (font_) { ::DeleteObject(font_); font_ = nullptr; }
+        if (heading_) { ::DeleteObject(heading_); heading_ = nullptr; }
+        if (hint_) { ::DeleteObject(hint_); hint_ = nullptr; }
         scroll_ = 0;
         changed_ = {};
         return result;
@@ -183,7 +312,7 @@ void SettingsWindow::CenterAndFit() {
     const int frameHeight = frame.bottom - frame.top;
     const int workWidth = mi.rcWork.right - mi.rcWork.left;
     const int workHeight = mi.rcWork.bottom - mi.rcWork.top;
-    const int width = std::min(dpi::Dip2Px(420, scale) + frameWidth, workWidth);
+    const int width = std::min(dpi::Dip2Px(560, scale) + frameWidth, workWidth);
     int height = std::min(dpi::Dip2Px(300, scale) + frameHeight, workHeight);
     scroll_ = 0;
     // Move to the target monitor first so font and content measurements use its DPI.
@@ -214,14 +343,21 @@ void SettingsWindow::FitToWorkArea() {
 }
 
 void SettingsWindow::UpdateFont() {
-    HFONT next = ::CreateFontW(-dpi::Dip2Px(14, dpi::ScaleForWindow(hwnd_)), 0, 0, 0,
-        FW_NORMAL, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS,
-        CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH, L"Microsoft YaHei UI");
-    if (!next) return;
-    for (int id : {1001, 1002, 1003, 1006, kAutostart, 1008})
-        ::SendMessageW(::GetDlgItem(hwnd_, id), WM_SETFONT, reinterpret_cast<WPARAM>(next), TRUE);
-    if (font_) ::DeleteObject(font_);
-    font_ = next;
+    auto update = [&](HFONT& font, int size, int weight, std::initializer_list<int> ids) {
+        HFONT next = ::CreateFontW(-dpi::Dip2Px(size, dpi::ScaleForWindow(hwnd_)), 0, 0, 0,
+            weight, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS,
+            CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH, L"Microsoft YaHei UI");
+        if (!next) return;
+        for (int id : ids)
+            ::SendMessageW(::GetDlgItem(hwnd_, id), WM_SETFONT, reinterpret_cast<WPARAM>(next), TRUE);
+        if (font) ::DeleteObject(font);
+        font = next;
+    };
+    update(heading_, 24, FW_SEMIBOLD, {1004});
+    update(hint_, 12, FW_NORMAL, {1003, 1006, 1008});
+    update(font_, 14, FW_NORMAL, {1002, 1005, kColorCombo, kAutostart});
+    ::SendDlgItemMessageW(hwnd_, kColorCombo, CB_SETITEMHEIGHT, static_cast<WPARAM>(-1),
+                          dpi::Dip2Px(28, dpi::ScaleForWindow(hwnd_)));
 }
 
 void SettingsWindow::ScrollTo(int position) {
@@ -239,6 +375,7 @@ void SettingsWindow::LayoutControls() {
     HDC dc = ::GetDC(hwnd_);
     HGDIOBJ previousFont = dc ? ::SelectObject(dc, font_) : nullptr;
     auto textHeight = [&](int id, int availableWidth, int minimum) {
+        if (dc) ::SelectObject(dc, reinterpret_cast<HFONT>(::SendDlgItemMessageW(hwnd_, id, WM_GETFONT, 0, 0)));
         wchar_t text[256]{};
         ::GetWindowTextW(::GetDlgItem(hwnd_, id), text, static_cast<int>(std::size(text)));
         RECT bounds{0, 0, std::max(1, availableWidth), 0};
@@ -251,18 +388,33 @@ void SettingsWindow::LayoutControls() {
         ::GetClientRect(hwnd_, &client);
         const int margin = std::min(px(20), static_cast<int>(std::max(0L, client.right / 8)));
         const int width = std::max(1L, client.right - 2 * margin);
-        // Stack controls instead of forcing a fixed horizontal row on narrow screens.
-        const int labelHeight = textHeight(1002, width, 26);
-        const int comboTop = px(24) + labelHeight;
-        const int hintTop = comboTop + px(40);
-        const int hintHeight = textHeight(1003, width, 24);
-        const int footerTop = hintTop + hintHeight + px(12);
-        const int footerHeight = textHeight(1006, width, 36);
-        const int autostartTop = footerTop + footerHeight + px(12);
-        const int autostartHeight = textHeight(kAutostart, width, 30);
-        const int autostartHintTop = autostartTop + autostartHeight + px(4);
-        const int autostartHintHeight = textHeight(1008, width, 24);
-        contentHeight_ = autostartHintTop + autostartHintHeight + margin;
+        const int pad = std::min(px(18), width / 8);
+        const int inner = width - 2 * pad;
+        const bool stack = inner < px(410);
+        const int headingHeight = textHeight(1004, width, 34);
+        int y = margin + headingHeight + px(14);
+        struct Placement { int id, x, top, w, h; };
+        Placement items[6]{};
+        auto arrange = [&](int index, int title, int hint, int control, int preferred) {
+            const int controlWidth = std::min(inner, px(preferred));
+            const int available = stack ? inner : inner - controlWidth - px(16);
+            const int titleHeight = textHeight(title, available, 21);
+            const int hintHeight = textHeight(hint, available, 18);
+            const int block = titleHeight + px(2) + hintHeight;
+            const int height = block + px(stack ? 74 : 32);
+            cards_[index] = {margin, y, margin + width, y + height};
+            const int x = margin + pad;
+            items[index*3] = {title, x, y + px(16), available, titleHeight};
+            items[index*3+1] = {hint, x, y + px(18) + titleHeight, available, hintHeight};
+            items[index*3+2] = {control, stack ? x : x + inner - controlWidth,
+                y + (stack ? block + px(26) : (height - px(34)) / 2),
+                controlWidth, px(control == kColorCombo ? 150 : 34)};
+            y += height + px(6);
+        };
+        arrange(0, 1002, 1003, kColorCombo, 186);
+        arrange(1, 1005, 1008, kAutostart, 78);
+        const int footerHeight = textHeight(1006, width, 20);
+        contentHeight_ = y + px(12) + footerHeight + margin;
         scroll_ = std::clamp(scroll_, 0, std::max(0, contentHeight_ - static_cast<int>(client.bottom)));
         SCROLLINFO si{sizeof(si), SIF_RANGE | SIF_PAGE | SIF_POS};
         si.nMin = 0; si.nMax = contentHeight_ - 1;
@@ -271,12 +423,11 @@ void SettingsWindow::LayoutControls() {
         RECT updatedClient{};
         ::GetClientRect(hwnd_, &updatedClient);
         if (updatedClient.right != client.right && pass < 2) continue;
-        ::SetWindowPos(::GetDlgItem(hwnd_, 1002), nullptr, margin, px(20) - scroll_, width, labelHeight, SWP_NOZORDER);
-        ::SetWindowPos(::GetDlgItem(hwnd_, 1001), nullptr, margin, comboTop - scroll_, width, px(140), SWP_NOZORDER);
-        ::SetWindowPos(::GetDlgItem(hwnd_, 1003), nullptr, margin, hintTop - scroll_, width, hintHeight, SWP_NOZORDER);
-        ::SetWindowPos(::GetDlgItem(hwnd_, 1006), nullptr, margin, footerTop - scroll_, width, footerHeight, SWP_NOZORDER);
-        ::SetWindowPos(::GetDlgItem(hwnd_, kAutostart), nullptr, margin, autostartTop - scroll_, width, autostartHeight, SWP_NOZORDER);
-        ::SetWindowPos(::GetDlgItem(hwnd_, 1008), nullptr, margin, autostartHintTop - scroll_, width, autostartHintHeight, SWP_NOZORDER);
+        for (auto& card : cards_) ::OffsetRect(&card, 0, -scroll_);
+        ::MoveWindow(::GetDlgItem(hwnd_, 1004), margin, margin - scroll_, width, headingHeight, TRUE);
+        for (const auto& item : items)
+            ::MoveWindow(::GetDlgItem(hwnd_, item.id), item.x, item.top - scroll_, item.w, item.h, TRUE);
+        ::MoveWindow(::GetDlgItem(hwnd_, 1006), margin, y + px(12) - scroll_, width, footerHeight, TRUE);
         break;
     }
     if (dc) {

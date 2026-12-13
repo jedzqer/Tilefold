@@ -26,6 +26,10 @@ private:
     void FitToWorkArea();
     void UpdateFont();
     void ScrollTo(int position);
+    ULONG_PTR graphicsToken_ = 0;
+    RECT cards_[2]{};
+    HFONT heading_ = nullptr;
+    HFONT hint_ = nullptr;
     HFONT font_ = nullptr;
     int scroll_ = 0;
     int contentHeight_ = 0;
