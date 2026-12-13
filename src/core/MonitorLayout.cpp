@@ -88,6 +88,39 @@ RECT BoundsPx(const Display& d, const cfg::Entry& e) {
     ::OffsetRect(&r, d.workPx.left, d.workPx.top);
     return r;
 }
+bool PlaceNew(const std::vector<Display>& displays, const cfg::Layout& layout,
+              cfg::Entry& entry, const POINT* pointer) {
+    const auto& first = pointer ? ForPoint(displays, *pointer) : displays.front();
+    const auto tryPlace = [&](const Display& d) {
+        int cols = entry.spanCols, rows = entry.spanRows;
+        grid::ClampSpan(d.grid, cols, rows);
+        POINT cell{};
+        if (&d == &first && pointer) {
+            auto anchor = grid::CellAt(d.grid, LocalDip(d, *pointer));
+            anchor.x -= cols / 2;
+            anchor.y -= rows / 2;
+            const auto want = grid::ClampCell(d.grid, anchor, cols, rows);
+            if (!placement::NearestFreeCell(d.grid, layout, want, cols, rows, nullptr, cell)) return false;
+        } else if (!placement::FindFreeCell(d.grid, layout, cols, rows, cell)) {
+            return false;
+        }
+        entry.monitor = d.id;
+        entry.col = cell.x;
+        entry.row = cell.y;
+        entry.spanCols = cols;
+        entry.spanRows = rows;
+        return true;
+    };
+    if (tryPlace(first)) return true;
+    for (const auto& d : displays) {
+        if (&d != &first && tryPlace(d)) return true;
+    }
+    // Keep the item accessible even if every screen is full.
+    entry.monitor = first.id;
+    entry.col = entry.row = 0;
+    grid::ClampSpan(first.grid, entry.spanCols, entry.spanRows);
+    return false;
+}
 cfg::Layout Resolve(const std::vector<Display>& displays, const cfg::Layout& preferred) {
     cfg::Layout visible = preferred;
     // Place resident widgets first; disconnected-screen widgets fill remaining space.

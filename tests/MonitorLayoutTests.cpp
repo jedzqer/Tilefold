@@ -28,6 +28,20 @@ int main() {
         cfg::SetEntry(preferred,b);
         auto both = desktop::Resolve(screens,preferred);
         Check(Find(both,L"B").col == 0, "same cells on separate monitors must not collide");
+        const POINT pointer{-960, 480};
+        cfg::Entry added{L"folder", L"New", L"", 0, 0, 3, 3, L""};
+        Check(desktop::PlaceNew(screens, both, added, &pointer), "place on secondary");
+        const auto placed = desktop::BoundsPx(screens[1], added);
+        Check(added.monitor == L"left" && ::PtInRect(&placed, pointer), "mixed DPI pointer placement");
+
+        cfg::Layout busy;
+        for (const auto& d : screens) {
+            busy.entries.push_back({L"folder", d.id, L"", 0, 0, d.grid.cols, d.grid.rows, d.id});
+            cfg::Entry icon{L"desktop", L"", L"file", 0, 0, 1, 1, L""};
+            const bool found = desktop::PlaceNew(screens, busy, icon);
+            if (d.primary) Check(found && icon.monitor == L"left", "overflow to secondary");
+            else Check(!found && icon.monitor == L"primary", "all screens full");
+        }
         const RECT bounds = desktop::BoundsPx(screens[1], Find(both,L"B"));
         const POINT local = desktop::LocalDip(screens[1], {bounds.left,bounds.top});
         Check(bounds.left < 0 && local.x >= 0 && local.x < 30, "negative-origin DPI transform");

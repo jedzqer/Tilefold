@@ -127,7 +127,6 @@ private:
     int watchdogTicks_ = 0;
 
     tf::host::HostInfo host_;
-    tf::grid::Spec grid_{};
     std::vector<desktop::Display> displays_;
     cfg::Layout visibleLayout_;
     // 本次算出的网格跟 layout.tsv 里记的不一样（首次运行 / 换过分辨率），需要回写

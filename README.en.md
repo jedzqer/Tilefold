@@ -10,6 +10,12 @@
 
 Scroll over a folder to browse more icons. Click **更多** (More) to see the full group. Right-click a folder to change its width and height from one to six cells.
 
+## Give each screen a role
+
+Keep creative tools on your main display and music on the other. Drag a folder by its title to move it between screens. Disconnect a display and its groups temporarily move to the main screen. Reconnect it to restore their positions.
+
+The current source build places new groups near the pointer and looks for space on other displays when the main grid fills up. Mixed scaling and hot-plugging still need hardware testing.
+
 ## Try it
 
 1. Extract the ZIP to a writable folder and run `Tilefold.exe`, or install the MSI and open Tilefold from Start.
@@ -32,4 +38,4 @@ cmake --build build --config Debug
 ctest --test-dir build -C Debug --output-on-failure
 ```
 
-See the [Chinese technical guide](README.md) for packaging, configuration and limitations. [Report an issue](https://github.com/jedzqer/Tilefold/issues) with your Windows build, display scaling and steps to reproduce.
+See the [Chinese technical guide](https://github.com/jedzqer/Tilefold/blob/HEAD/DEVELOPMENT.md) for packaging, configuration and limitations. [Report an issue](https://github.com/jedzqer/Tilefold/issues) with your Windows build, display scaling and steps to reproduce.

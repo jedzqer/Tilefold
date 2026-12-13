@@ -298,7 +298,6 @@ void App::RefreshGrid() {
                 e.kind == L"desktop") && e.monitor.empty();
     });
     desktop::Configure(displays_, layout_);
-    grid_ = displays_.front().grid;
     gridDirty_ = legacy || oldMonitors.size() != layout_.monitors.size();
     if (!gridDirty_) {
         for (std::size_t i = 0; i < oldMonitors.size(); ++i) {
@@ -391,12 +390,7 @@ void App::BuildDesktopLayer() {
         e.group = g.name;
         e.spanCols = kDefaultSpanCols;
         e.spanRows = kDefaultSpanRows;
-        e.monitor = displays_.front().id;
-        tf::placement::ClampFolderSpan(grid_, e.spanCols, e.spanRows);
-        POINT cell{};
-        tf::placement::FindFreeCell(grid_, layout_, e.spanCols, e.spanRows, cell);
-        e.col = cell.x;
-        e.row = cell.y;
+        desktop::PlaceNew(displays_, layout_, e);
         log::Infof(L"新分组 [{}] 自动放到格子 ({},{})", g.name, e.col, e.row);
         tf::cfg::SetEntry(layout_, std::move(e));
         dirty = true;
@@ -410,11 +404,7 @@ void App::BuildDesktopLayer() {
         e.item = item.key;
         e.spanCols = 1;
         e.spanRows = 1;
-        e.monitor = displays_.front().id;
-        POINT cell{};
-        tf::placement::FindFreeCell(grid_, layout_, 1, 1, cell);
-        e.col = cell.x;
-        e.row = cell.y;
+        desktop::PlaceNew(displays_, layout_, e);
         tf::cfg::SetEntry(layout_, std::move(e));
         dirty = true;
     }
@@ -431,11 +421,7 @@ void App::BuildDesktopLayer() {
         e.item = item.path;
         e.spanCols = 1;
         e.spanRows = 1;
-        e.monitor = displays_.front().id;
-        POINT cell{};
-        tf::placement::FindFreeCell(grid_, layout_, 1, 1, cell);
-        e.col = cell.x;
-        e.row = cell.y;
+        desktop::PlaceNew(displays_, layout_, e);
         tf::cfg::SetEntry(layout_, std::move(e));
         dirty = true;
     }
@@ -513,6 +499,8 @@ void App::RebuildGroups() {
 void App::OnNewBoxRequested() {
     if (shuttingDown_ || rebuilding_) return;
 
+    POINT origin{};
+    const bool haveOrigin = ::GetCursorPos(&origin) != FALSE;
     const auto name = tf::ui::PromptForText(controlWnd_, L"新建收纳文件夹", L"文件夹名称：",
                                             tf::box::kDefaultGroupName);
     if (!name.has_value()) return;
@@ -530,6 +518,11 @@ void App::OnNewBoxRequested() {
     }
 
     cfg::EnsureGroup(layout_, unique);
+    if (!displays_.empty()) {
+        cfg::Entry folder{L"folder", unique, L"", 0, 0, kDefaultSpanCols, kDefaultSpanRows, L""};
+        desktop::PlaceNew(displays_, visibleLayout_, folder, haveOrigin ? &origin : nullptr);
+        cfg::SetEntry(layout_, std::move(folder));
+    }
     if (!cfg::SaveLayout(layout_)) {
         cfg::RemoveGroup(layout_, unique);
         ::MessageBoxW(controlWnd_, L"创建收纳文件夹失败，layout.tsv 无法写入，详情见日志。",
