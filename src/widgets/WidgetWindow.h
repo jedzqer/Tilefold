@@ -60,6 +60,7 @@ public:
     void SetReleaseHandler(ReleaseFn fn) { releaseFn_ = std::move(fn); }
     void SetWheelHandler(WheelFn fn) { wheelFn_ = std::move(fn); }
     void SetKeyHandler(KeyFn fn) { keyFn_ = std::move(fn); }
+    void SetCancelHandler(std::function<void()> fn) { cancelFn_ = std::move(fn); }
     void SetMouseLeaveHandler(std::function<void()> fn) { leaveFn_ = std::move(fn); }
 
     // 悬停跟踪：鼠标每次移动都回调（坐标是客户区 DIP），移出窗口时回调 (-1,-1)。
@@ -153,6 +154,7 @@ private:
     WheelFn wheelFn_;
     KeyFn keyFn_;
     std::function<void()> leaveFn_;
+    std::function<void()> cancelFn_;
     HoverFn hoverFn_;
     HoldFn holdFn_;
     AnimFn animFn_;

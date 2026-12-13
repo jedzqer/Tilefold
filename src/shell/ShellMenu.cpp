@@ -471,12 +471,22 @@ UINT SystemMenu::Track(POINT screenPt) {
     // 桌面背景右键那一下被低级鼠标钩子吞掉了，我们进程不算「最后收到输入」，
     // 单纯 SetForegroundWindow 时灵时不灵（取决于当时前台是谁）—— 这就是
     // 「有时切窗口菜单会自动消失、有时不会」的原因。所以走 AttachThreadInput 那套。
+    // A hidden host cannot reliably become the foreground window.
+    if (d.host) {
+        ::SetWindowPos(d.host, HWND_TOP, screenPt.x, screenPt.y, 0, 0,
+                       SWP_SHOWWINDOW | SWP_NOACTIVATE);
+    }
     EnsureForeground(popupOwner);
+    if (d.host && ::GetForegroundWindow() != d.host) {
+        ::SetWindowPos(d.host, HWND_TOPMOST, 0, 0, 0, 0,
+                       SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+    }
     // 不能加 TPM_NONOTIFY：它会连 WM_INITMENUPOPUP 一起掐掉，「新建」这类
     // 延迟填充的二级菜单就永远是空的。TPM_RETURNCMD 已经保证不会发 WM_COMMAND。
     const UINT command = ::TrackPopupMenuEx(
         d.menu, TPM_RETURNCMD | TPM_LEFTALIGN | TPM_TOPALIGN, screenPt.x,
         screenPt.y, popupOwner, nullptr);
+    if (d.host) ::ShowWindow(d.host, SW_HIDE);
     if (popupOwner != nullptr) ::PostMessageW(popupOwner, WM_NULL, 0, 0);
     return command;
 }

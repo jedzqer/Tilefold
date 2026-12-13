@@ -519,8 +519,16 @@ LRESULT WidgetWindow::WndProc(UINT msg, WPARAM wp, LPARAM lp) {
             break;
         }
 
+        case WM_CANCELMODE:
+            if (::GetCapture() == hwnd_) ::ReleaseCapture();
+            break;
         case WM_CAPTURECHANGED:
+            if (!dragging_ && !childCapture_) return 0;
             dragging_ = false;
+            if (dragExceeded_) SetBoundsPx(dragBoundsStart_);
+            dragExceeded_ = false;
+            if (childCapture_ && cancelFn_) cancelFn_();
+            ::SetCursor(::LoadCursorW(nullptr, IDC_ARROW));
             childCapture_ = false;
             // 捕获被别人抢走就收不到 WM_LBUTTONUP 了，按压状态必须在这里收尾，
             // 否则图标会永久停在“缩小”那一帧。

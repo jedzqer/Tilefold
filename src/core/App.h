@@ -108,6 +108,11 @@ private:
 
     HINSTANCE instance_ = nullptr;
     HWND controlWnd_ = nullptr;
+    void RefreshMouseHook();
+    ULONGLONG hookInstalledAt_ = 0;
+    std::wstring expandedGroup_;
+    WPARAM panelGeneration_ = 0;
+    POINT menuPoint_{};
     HHOOK wheelHook_ = nullptr;
     UINT taskbarCreatedMsg_ = 0;
     // RegisterWindowMessageW(tf::ipc::kNewBoxMessage)：--new-box 那个短命进程往这里投递

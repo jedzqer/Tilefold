@@ -1,4 +1,5 @@
 #include "core/App.h"
+#include "core/DesktopClick.h"
 
 #include <algorithm>
 #include <cmath>
@@ -95,13 +96,6 @@ bool DebugPosOverride(POINT& out) {
 tf::core::App* g_app = nullptr;
 
 LRESULT CALLBACK WheelHookProc(int code, WPARAM wp, LPARAM lp) {
-    if (code == HC_ACTION && wp == WM_MOUSEWHEEL) {
-        const auto* ms = reinterpret_cast<const MSLLHOOKSTRUCT*>(lp);
-        // 触控板一格能刷出几十条滚轮事件，这条只能在 debug 级开
-        tf::log::Debugf(L"[滚轮] 钩子收到 delta={} pt=({},{}) app={}",
-                        static_cast<short>(HIWORD(ms->mouseData)), ms->pt.x, ms->pt.y,
-                        g_app != nullptr);
-    }
     if (code == HC_ACTION && wp == WM_MOUSEWHEEL && g_app != nullptr) {
         const auto* ms = reinterpret_cast<const MSLLHOOKSTRUCT*>(lp);
         const float notches =
@@ -114,23 +108,14 @@ LRESULT CALLBACK WheelHookProc(int code, WPARAM wp, LPARAM lp) {
     // 只在我们确实会弹菜单时吞（CanTakeDesktopRightClick），否则一律放行。
     if (code == HC_ACTION && g_app != nullptr && (wp == WM_RBUTTONDOWN || wp == WM_RBUTTONUP)) {
         const auto* ms = reinterpret_cast<const MSLLHOOKSTRUCT*>(lp);
-        static bool consumedDown = false;
+        static tf::core::DesktopClick click;
+        auto desktop = [](POINT pt) { return g_app->CanTakeDesktopRightClick(pt); };
         if (wp == WM_RBUTTONDOWN) {
-            consumedDown = g_app->CanTakeDesktopRightClick(ms->pt);
-            if (consumedDown) return 1;
-        } else if (consumedDown) {
-            consumedDown = false;
-            if (g_app->CanTakeDesktopRightClick(ms->pt)) {
-                g_app->HandleDesktopRightClickAt(ms->pt);
-                return 1;  // 吞掉抬键，Explorer 收不到这次右键
-            }
-        }
+            if (click.Begin(ms->pt, desktop(ms->pt))) return 1;
+        } else if (click.End(ms->pt, desktop, [](POINT pt) {
+            g_app->HandleDesktopRightClickAt(pt);
+        })) return 1;
     }
-    // 桌面空白处双击左键 / 单击中键 -> 新建收纳文件夹。
-    // 这两个手势在空桌面上系统本来什么都不做，所以只观测、不吞事件。
-    // 桌面空白处单击中键 -> 新建收纳文件夹。空桌面上中键本来没有任何作用，
-    // 所以只观测、不吞事件（吞了会把 Explorer 的鼠标状态搞乱）。
-    // 有意识不用双击：双击桌面是很多人的习惯动作，容易误触。
     if (code == HC_ACTION && g_app != nullptr && wp == WM_MBUTTONDOWN) {
         const auto* ms = reinterpret_cast<const MSLLHOOKSTRUCT*>(lp);
         g_app->HandleDesktopNewBoxGestureAt(ms->pt);
@@ -194,9 +179,9 @@ App::App(HINSTANCE instance) : instance_(instance) {}
 App::~App() {
     g_app = nullptr;
     // 全面接管只在运行期间生效：退出把 HideIcons 写回 0，原生桌面图标回来
-    cfg::RestoreDesktopVisibility();
-    tf::host::RestoreNativeIconsOnExit();
     if (wheelHook_ != nullptr) {
+        cfg::RestoreDesktopVisibility();
+        tf::host::RestoreNativeIconsOnExit();
         ::UnhookWindowsHookEx(wheelHook_);
         wheelHook_ = nullptr;
     }
@@ -240,7 +225,6 @@ bool App::CreateControlWindow() {
 bool App::Initialize() {
     settings_ = cfg::LoadSettings();
     widget::paint::SetLabelColor(settings_.labelColor);
-    cfg::ApplyDesktopVisibility();
     if (!cfg::AcquireLayoutFile()) {
         ::MessageBoxW(nullptr,
                       L"无法访问或写入桌面布局目录。请检查 data 目录权限，并确认没有其他 Tilefold 实例正在运行。",
@@ -250,7 +234,6 @@ bool App::Initialize() {
     if (!tf::gpu::GpuDevice::Get().Initialize()) return false;
 
     if (!CreateControlWindow()) return false;
-    tf::host::HideNativeIcons();
 
     // 图标提取线程：独立 STA，避免 shell 扩展卡住 UI 线程
     tf::shell::IconStore::Get().Start();
@@ -270,12 +253,7 @@ bool App::Initialize() {
 
     // 低级鼠标钩子：光标在文件夹上时自己吃掉滚轮（WS_EX_NOACTIVATE 收不到 WM_MOUSEWHEEL）
     g_app = this;
-    wheelHook_ = ::SetWindowsHookExW(WH_MOUSE_LL, &WheelHookProc, instance_, 0);
-    if (wheelHook_ == nullptr) {
-        log::Warnf(L"滚轮钩子安装失败 err={}，滚轮翻页将不可用", ::GetLastError());
-    } else {
-        log::Info(L"滚轮钩子已安装");
-    }
+    RefreshMouseHook();
 
     // 运行期数据全在 <项目>\data 里：第一次启动就把 box 目录建出来，
     // 用户直接把分组文件夹丢进去即可（日志里给出完整路径，省得去找）
@@ -363,8 +341,30 @@ bool App::PlaceEntry(cfg::Entry& entry, RECT boundsPx, int spanCols, int spanRow
     return true;
 }
 
+void App::RefreshMouseHook() {
+    // Windows can silently remove a timed-out hook. Install before retiring it.
+    HHOOK next = ::SetWindowsHookExW(WH_MOUSE_LL, &WheelHookProc, instance_, 0);
+    if (!next) {
+        log::Warnf(L"鼠标钩子安装失败 err={}，恢复系统桌面", ::GetLastError());
+        if (wheelHook_) ::UnhookWindowsHookEx(wheelHook_);
+        wheelHook_ = nullptr;
+        TeardownDesktopLayer();
+        cfg::RestoreDesktopVisibility();
+        tf::host::RestoreNativeIconsOnExit();
+        return;
+    }
+    if (wheelHook_) ::UnhookWindowsHookEx(wheelHook_);
+    else cfg::ApplyDesktopVisibility();
+    wheelHook_ = next;
+    hookInstalledAt_ = ::GetTickCount64();
+}
+
 void App::BuildDesktopLayer() {
-    host_ = tf::host::Find();
+    if (!wheelHook_) return;
+    const auto nextHost = tf::host::Find();
+    if (nextHost.hwnd != host_.hwnd || nextHost.fallback != host_.fallback)
+        TeardownDesktopLayer();
+    host_ = nextHost;
     tf::host::HideNativeIcons();
     layout_ = tf::cfg::LoadLayout();
     // 分组和条目都来自 layout.tsv；真实桌面只用来发现未分组图标
@@ -540,8 +540,23 @@ void App::OnNewBoxRequested() {
     RestartDesktopLayer(L"新建了收纳文件夹");
 }
 void App::RelayoutAll() {
+    auto oldFolders = std::move(folders_);
+    auto oldIcons = std::move(icons_);
     folders_.clear();
     icons_.clear();
+    const auto reuseIcon = [&](const std::wstring& group, const box::Item& item,
+                               RECT bounds, float band) {
+        for (auto& icon : oldIcons) {
+            if (!icon || icon->GroupName() != group || icon->Item() != item ||
+                !::IsWindow(icon->Hwnd())) continue;
+            const RECT previous = icon->BoundsPx();
+            icon->SetLabelBandDip(band);
+            if (!::EqualRect(&previous, &bounds)) icon->SetBoundsPx(bounds);
+            icons_.push_back(std::move(icon));
+            return true;
+        }
+        return false;
+    };
     if (displays_.empty()) RefreshGrid();
     visibleLayout_ = desktop::Resolve(displays_, layout_);
 
@@ -575,6 +590,19 @@ void App::RelayoutAll() {
         RECT bounds = desktop::BoundsPx(display, *entry);
         const float labelBandDip = 2.0f * display.grid.margin;
 
+        auto previous = std::find_if(oldFolders.begin(), oldFolders.end(), [&](const auto& f) {
+            return f && ::IsWindow(f->Hwnd()) && f->Group().name == filtered.name &&
+                   f->Group().items == filtered.items;
+        });
+        if (!hasDebugPos && previous != oldFolders.end()) {
+            auto& f = *previous;
+            const RECT before = f->BoundsPx();
+            f->SetSpan(spanCols, spanRows);
+            f->SetLabelBandDip(labelBandDip);
+            if (!::EqualRect(&before, &bounds)) f->SetBoundsPx(bounds);
+            folders_.push_back(std::move(f));
+            continue;
+        }
         const std::size_t itemCount = filtered.items.size();
         auto widget =
             std::make_unique<widget::BigFolderWidget>(std::move(filtered), bounds, spanCols, spanRows);
@@ -623,6 +651,7 @@ void App::RelayoutAll() {
         const RECT bounds = desktop::BoundsPx(display, e);
         const float labelBandDip = 2.0f * display.grid.margin;
 
+        if (reuseIcon(e.group, *it, bounds, labelBandDip)) continue;
         auto icon = std::make_unique<widget::SingleIconWidget>(e.group, *it, bounds);
         widget::SingleIconWidget* raw = icon.get();
         raw->SetLabelBandDip(labelBandDip);
@@ -644,6 +673,7 @@ void App::RelayoutAll() {
         shellItem.path = item.path;
         shellItem.displayName = item.name;
         const auto& display = desktop::ForEntry(displays_, *e);
+        if (reuseIcon(L"", shellItem, desktop::BoundsPx(display, *e), 2.0f * display.grid.margin)) continue;
         auto icon = std::make_unique<widget::SingleIconWidget>(L"", std::move(shellItem),
                                                                desktop::BoundsPx(display, *e));
         icon->SetLabelBandDip(2.0f * display.grid.margin);
@@ -666,6 +696,7 @@ void App::RelayoutAll() {
         });
         if (item == desktopItems_.end()) continue;
         const auto& display = desktop::ForEntry(displays_, entry);
+        if (reuseIcon(kDesktopGroup, *item, desktop::BoundsPx(display, entry), 2.0f * display.grid.margin)) continue;
         auto icon = std::make_unique<widget::SingleIconWidget>(kDesktopGroup, *item,
                                                                desktop::BoundsPx(display, entry));
         icon->SetLabelBandDip(2.0f * display.grid.margin);
@@ -675,6 +706,9 @@ void App::RelayoutAll() {
         if (icon->Show(host_.fallback ? nullptr : host_.hwnd, instance_)) icons_.push_back(std::move(icon));
     }
 
+    for (const auto& f : oldFolders) {
+        if (f && expanded_ && expandedGroup_ == f->Name()) CloseExpandedFolder();
+    }
     log::Infof(L"桌面层就绪：{} 个大文件夹 + {} 个独立图标", folders_.size(), icons_.size());
 }
 
@@ -689,8 +723,10 @@ void App::TeardownDesktopLayer() {
 void App::RestartDesktopLayer(const wchar_t* reason) {
     if (shuttingDown_) return;
     log::Warnf(L"重建桌面层：{}", reason);
-    TeardownDesktopLayer();
+    if (rebuilding_) return;
+    rebuilding_ = true;
     BuildDesktopLayer();
+    rebuilding_ = false;
 }
 
 void App::PostRelayout() {
@@ -1038,7 +1074,7 @@ void App::OnIconReturn(widget::SingleIconWidget* icon) {
 }
 
 bool App::HandleWheelAt(POINT screenPx, float notches) {
-    if (notches == 0.0f) return false;
+    if (rebuilding_ || shuttingDown_ || notches == 0.0f) return false;
     // 光标下面真正是哪个窗口。文件夹是贴在桌面上的普通窗口，被浏览器/编辑器盖住时
     // 它的矩形照样命中 —— 只比矩形的话，在别的程序里滚动就会把背后看不见的文件夹
     // 翻页（顺带还把人家那次滚动吃掉了）。所以必须先查 z 序。
@@ -1073,14 +1109,6 @@ bool App::IsDesktopBackgroundPoint(POINT screenPx) {
     if (!::GetWindowRect(host_.hwnd, &hostRect)) return false;
     if (!::PtInRect(&hostRect, screenPx)) return false;
 
-    // 落在部件上就把鼠标事件留给部件自己（大文件夹尺寸菜单 / 图标菜单）
-    if (FolderAt(screenPx) != nullptr) return false;
-    for (const auto& icon : icons_) {
-        if (icon == nullptr) continue;
-        const RECT r = icon->BoundsPx();
-        if (::PtInRect(&r, screenPx)) return false;
-    }
-
     HWND hit = ::WindowFromPoint(screenPx);
     if (hit != nullptr && hit != host_.hwnd) {
         const std::wstring cls = tf::host::ClassName(hit);
@@ -1091,15 +1119,17 @@ bool App::IsDesktopBackgroundPoint(POINT screenPx) {
         if (!::IsChild(host_.hwnd, hit)) return false;
     }
 
-    // 原生桌面图标：那些归 Explorer，双击要打开文件，不能拿来新建
-    const HWND defView = tf::host::FindDefView(host_.hwnd);
-    if (defView != nullptr && tf::host::IconAtPoint(defView, screenPx)) return false;
-
+    // A visible Explorer list owns its whole surface, including empty space.
+    if (const HWND view = tf::host::FindDefView(host_.hwnd)) {
+        const HWND list = ::FindWindowExW(view, nullptr, L"SysListView32", nullptr);
+        if (list && ::IsWindowVisible(list)) return false;
+    }
+    if (!hit) return false;
     return true;
 }
 
 bool App::HandleDesktopNewBoxGestureAt(POINT screenPx) {
-    if (shuttingDown_ || rebuilding_ || menuOpen_) return false;
+    if (shuttingDown_ || !wheelHook_ || menuOpen_ || rebuilding_) return false;
     if (!IsDesktopBackgroundPoint(screenPx)) return false;
     log::Infof(L"桌面空白处中键：新建收纳文件夹 pt=({},{})", screenPx.x, screenPx.y);
     ::PostMessageW(controlWnd_, kNewBoxGestureMsg, 0, 0);
@@ -1111,18 +1141,18 @@ bool App::HandleDesktopRightClickAt(POINT screenPx) {
     // 而桌面空白处的右键菜单正是 DefView 画的 —— 它不在了，桌面右键就什么都不弹
     // （连系统的“刷新/显示设置”都没有），我们注册的 DesktopBackground\Shell 项
     // 也没机会显示。所以桌面背景的右键菜单一直由我们自己弹（shell/DesktopContextMenu）。
-    if (!CanTakeDesktopRightClick(screenPx)) return false;
-
+    if (shuttingDown_ || !wheelHook_ || menuOpen_ || !controlWnd_) return false;
+    if (!::PostMessageW(controlWnd_, kDesktopMenuMsg, 0, 0)) {
+        log::Warnf(L"桌面菜单投递失败 err={}", ::GetLastError());
+        return false;
+    }
+    menuPoint_ = screenPx;
     menuOpen_ = true;
-    log::Infof(L"桌面右键：命中桌面背景 pt=({},{}),hit={} -> 投递菜单", screenPx.x, screenPx.y,
-               tf::host::ClassName(::WindowFromPoint(screenPx)));
-    ::PostMessageW(controlWnd_, kDesktopMenuMsg, 0,
-                   MAKELPARAM(static_cast<WORD>(screenPx.x), static_cast<WORD>(screenPx.y)));
     return true;
 }
 
 bool App::CanTakeDesktopRightClick(POINT screenPx) {
-    if (shuttingDown_ || rebuilding_ || menuOpen_) return false;
+    if (shuttingDown_ || !wheelHook_ || menuOpen_) return false;
     if (host_.hwnd == nullptr || !::IsWindow(host_.hwnd)) return false;
 
     // 原生图标层被我们隐藏了，Explorer 不会再给桌面背景弹菜单，没得抢；
@@ -1137,7 +1167,7 @@ bool App::CanTakeDesktopRightClick(POINT screenPx) {
 }
 
 void App::OnDesktopMenuRequested(POINT screenPx) {
-    log::Info(L"桌面右键：开始弹菜单");
+    log::Infof(L"桌面右键：开始弹菜单 pt=({},{})", screenPx.x, screenPx.y);
     const tf::desktop_menu::DesktopCommand cmd =
         tf::desktop_menu::ShowBackgroundMenu(controlWnd_, screenPx);
     menuOpen_ = false;
@@ -1173,9 +1203,9 @@ void App::OnFolderExpand(widget::BigFolderWidget* folder) {
     });
     panel->SetShellVerbHandler([this] { PostShellVerbRescan(); });
     // 面板是在它自己的 wndproc 里请求关闭的，不能在那条调用栈上把它销毁
-    panel->SetClosedHandler([this] {
+    panel->SetClosedHandler([this, generation = ++panelGeneration_] {
         if (controlWnd_ != nullptr && ::IsWindow(controlWnd_)) {
-            ::PostMessageW(controlWnd_, kPanelClosedMsg, 0, 0);
+            ::PostMessageW(controlWnd_, kPanelClosedMsg, generation, 0);
         }
     });
 
@@ -1183,6 +1213,7 @@ void App::OnFolderExpand(widget::BigFolderWidget* folder) {
         log::Errorf(L"放大面板 [{}] 创建失败", group);
         return;
     }
+    expandedGroup_ = group;
     expanded_ = std::move(panel);
 }
 
@@ -1231,7 +1262,7 @@ LRESULT App::WndProc(UINT msg, WPARAM wp, LPARAM lp) {
         return 0;
     }
     if (msg == kDesktopMenuMsg) {
-        OnDesktopMenuRequested(POINT{GET_X_LPARAM(lp), GET_Y_LPARAM(lp)});
+        if (menuOpen_) OnDesktopMenuRequested(menuPoint_);
         return 0;
     }
     if (msg == kDeleteGroupMsg) {
@@ -1263,16 +1294,22 @@ LRESULT App::WndProc(UINT msg, WPARAM wp, LPARAM lp) {
             return 0;
 
         case kPanelClosedMsg:
-            expanded_.reset();
+            if (wp == panelGeneration_) expanded_.reset();
             return 0;
 
         case WM_TIMER:
             if (wp == kDisplayTimerId) {
+                if (menuOpen_ || rebuilding_ || ::GetCapture()) return 0;
                 ::KillTimer(controlWnd_, kDisplayTimerId);
                 RestartDesktopLayer(L"显示器工作区或缩放变更");
                 return 0;
             }
             if (wp == kWatchdogTimerId) {
+                if (shuttingDown_ || rebuilding_ || menuOpen_ || ::GetCapture()) return 0;
+                if (!wheelHook_ || ::GetTickCount64() - hookInstalledAt_ >= 30000) {
+                    RefreshMouseHook();
+                    if (!wheelHook_) return 0;
+                }
                 if (!tf::host::IsHostAlive(host_.hwnd)) {
                     RestartDesktopLayer(L"看门狗检测到桌面宿主已失效");
                 } else {
@@ -1326,8 +1363,7 @@ bool App::OpenSettings(bool firstRun) {
     return settingsWindow_.Show(controlWnd_, instance_, settings_, [this](const cfg::Settings& settings) {
         settings_ = settings;
         widget::paint::SetLabelColor(settings_.labelColor);
-        cfg::ApplyDesktopVisibility();
-        tf::host::HideNativeIcons();
+        if (wheelHook_) tf::host::HideNativeIcons();
         for (auto& folder : folders_) folder->Invalidate();
         for (auto& icon : icons_) icon->Invalidate();
         if (expanded_) expanded_->Invalidate();

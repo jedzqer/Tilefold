@@ -59,24 +59,6 @@ HWND FindDefView(HWND host) {
     return ::FindWindowExW(host, nullptr, L"SHELLDLL_DefView", nullptr);
 }
 
-bool IconAtPoint(HWND defView, POINT screenPx) {
-    if (defView == nullptr || !::IsWindow(defView)) return false;
-    const HWND list = ::FindWindowExW(defView, nullptr, L"SysListView32", nullptr);
-    if (list == nullptr) return false;
-    // 列表不可见（原生图标层被我们隐藏了）或里面根本没图标：桌面就是空的
-    if (::IsWindowVisible(list) == FALSE) return false;
-    constexpr UINT kLvmFirst = 0x1000;
-    constexpr UINT kLvmGetItemCount = kLvmFirst + 4;  // LVM_GETITEMCOUNT
-    constexpr UINT kLvmHitTest = kLvmFirst + 18;      // LVM_HITTEST
-    if (::SendMessageW(list, kLvmGetItemCount, 0, 0) <= 0) return false;
-
-    POINT client = screenPx;
-    if (::ScreenToClient(list, &client) == FALSE) return false;
-    const LRESULT hit = ::SendMessageW(list, kLvmHitTest, 0,
-                                       reinterpret_cast<LPARAM>(&client));
-    return hit >= 0;
-}
-
 HostInfo Find() {
     HostInfo info;
 

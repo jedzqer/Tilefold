@@ -7,6 +7,7 @@
 #include "core/SettingsWindow.h"
 #include "core/Settings.h"
 #include "core/Dpi.h"
+#include "core/DesktopClick.h"
 #include "widgets/WidgetWindow.h"
 
 namespace {
@@ -57,6 +58,18 @@ void CheckWidgetCoordinates() {
             GetWindowRect(widget.Hwnd(), &actual);
             Check(actual.left == moved.left && actual.top == moved.top,
                   "position updates map screen pixels into parent client coordinates");
+
+            int cancels = 0, releases = 0;
+            widget.SetPressHandler([](float, float) { return true; });
+            widget.SetCancelHandler([&] { ++cancels; });
+            widget.SetReleaseHandler([&](float, float) { ++releases; });
+            SendMessageW(widget.Hwnd(), WM_LBUTTONDOWN, MK_LBUTTON, MAKELPARAM(10, 10));
+            SendMessageW(widget.Hwnd(), WM_CANCELMODE, 0, 0);
+            SendMessageW(widget.Hwnd(), WM_LBUTTONUP, 0, MAKELPARAM(10, 10));
+            Check(cancels == 1 && releases == 0, "cancelled drag cannot launch an item");
+            SendMessageW(widget.Hwnd(), WM_LBUTTONDOWN, MK_LBUTTON, MAKELPARAM(10, 10));
+            SendMessageW(widget.Hwnd(), WM_LBUTTONUP, 0, MAKELPARAM(10, 10));
+            Check(cancels == 1 && releases == 1, "normal release survives capture cleanup");
         }
     }
     if (host) DestroyWindow(host);
@@ -141,6 +154,19 @@ int main() {
     }
     settings.Close();
     Check(!settings.IsOpen(), "settings closes cleanly");
+    tf::core::DesktopClick click;
+    int requests = 0;
+    POINT location{};
+    auto request = [&](POINT pt) { ++requests; location = pt; };
+    auto outside = [](POINT) { return false; };
+    Check(click.Begin({-40000, 50}, true), "background owns right down");
+    Check(click.End({-40000, 50}, outside, request) && requests == 1 && location.x == -40000,
+          "click retains ownership and full screen coordinates");
+    Check(!click.End({}, outside, request), "duplicate release passes through");
+    Check(!click.Begin({}, false) && !click.End({}, outside, request), "other apps keep both events");
+    click.Begin({}, true);
+    Check(click.End({200000, 0}, outside, request) && requests == 1,
+          "drag onto another window consumes release without opening a menu");
     CheckWidgetCoordinates();
     // Only remove the exact test directory created above.
     std::filesystem::remove_all(root);

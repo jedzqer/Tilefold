@@ -100,6 +100,11 @@ bool BigFolderWidget::Show(HWND host, HINSTANCE instance) {
     window_->SetRightClickHandler([this](float x, float y) { OnRightClick(x, y); });
     window_->SetPressHandler([this](float x, float y) { return OnPress(x, y); });
     window_->SetMouseMoveHandler([this](float x, float y) { OnItemMove(x, y); });
+    window_->SetCancelHandler([this] {
+        pendingCell_ = -1;
+        itemDragging_ = false;
+        Invalidate();
+    });
     window_->SetReleaseHandler([this](float x, float y) { OnItemRelease(x, y); });
     window_->SetWheelHandler([this](float notches) { return OnWheel(notches); });
     window_->SetHoverHandler([this](float x, float y) { OnHover(x, y); });

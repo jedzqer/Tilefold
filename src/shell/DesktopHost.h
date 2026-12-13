@@ -22,10 +22,7 @@ HostInfo Find();
 // host 子树里的 SHELLDLL_DefView（原生桌面图标视图的父窗口），找不到返回 nullptr
 HWND FindDefView(HWND host);
 
-// 这个屏幕点是不是落在「原生桌面图标」上（SHELLDLL_DefView 里那个 SysListView32）。
-// 图标被隐藏 / 列表为空 / 列表本身不可见时一律返回 false —— 那些情况下桌面背景
-// 就是真的空的，可以放心接管双击、右键这些手势。
-bool IconAtPoint(HWND defView, POINT screenPx);
+
 
 std::wstring ClassName(HWND hwnd);
 

@@ -7,6 +7,7 @@ namespace tf::box {
 
 // 一个可点击条目：快捷方式、exe、目录都行
 struct Item {
+    bool operator==(const Item&) const = default;
     std::wstring path;         // 完整路径，用于启动
     std::wstring displayName;  // 显示名（已去掉扩展名）
     bool isDir = false;
