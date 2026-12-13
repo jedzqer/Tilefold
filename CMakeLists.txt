@@ -106,7 +106,8 @@ set_target_properties(Tilefold PROPERTIES
 
 # Ship only application files; never include the developer's data or shortcuts.
 install(TARGETS Tilefold RUNTIME DESTINATION . CONFIGURATIONS Release)
-install(FILES README.md LICENSE DESTINATION . CONFIGURATIONS Release)
+install(FILES README.md README.en.md LICENSE DESTINATION . CONFIGURATIONS Release)
+install(FILES docs/media/folders.png docs/media/scroll.gif DESTINATION docs/media CONFIGURATIONS Release)
 set(CPACK_GENERATOR ZIP;WIX)
 set(CPACK_PACKAGE_NAME Tilefold)
 set(CPACK_PACKAGE_VERSION "${PROJECT_VERSION}")

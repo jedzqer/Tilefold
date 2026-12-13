@@ -1,10 +1,22 @@
 # Tilefold
 
-Windows 11 桌面美化工具：把桌面变成手机那样的**格子布局**，再用**半透明的大文件夹**收纳应用。
+简体中文 · [English](README.en.md) · [版本记录](https://github.com/jedzqer/Tilefold/releases)
 
-它不替换 explorer.exe，也不接管鼠标——但原生桌面图标层（`SHELLDLL_DefView`）会被彻底隐藏，桌面内容改由 Tilefold 全面接管显示与交互（见「已知限制 / 还没做」里的说明）。任务栏、Win+D、把文件拖到桌面这些都还是原生行为。
+**把手机上的大文件夹搬到 Windows 11 桌面。** 把常用应用拖进半透明分组，点一下图标就能启动。分组只记录布局，文件仍在原位。
 
----
+[下载便携版 ZIP](https://github.com/jedzqer/Tilefold/releases/download/v1.0.1-beta/Tilefold-1.0.1-beta-windows-x64.zip) · [下载安装版 MSI](https://github.com/jedzqer/Tilefold/releases/download/v1.0.1-beta/Tilefold-1.0.1-beta-windows-x64.msi) · Windows 11 x64 · 1.0.1 Beta · [MIT](LICENSE)
+
+![实用工具、下载与清理和开发工具分组实拍拼图](docs/media/folders.png) ![开发工具文件夹滚轮翻页，鼠标移开后自动回顶](docs/media/scroll.gif)
+
+图标放不下时，把鼠标移到分组上滚动翻页，或点击「更多」查看全部。右键分组可以调整行列数。
+
+## 第一次使用
+
+1. **想先试试**，把 ZIP 完整解压到可写目录，双击 `Tilefold.exe`。也可以运行 MSI，从开始菜单启动。
+2. 在桌面空白处右键选择「新建收纳文件夹」，拖入常用图标。拖动标题即可移动整个分组。
+3. 双击托盘图标打开设置。要恢复系统桌面图标，右键托盘图标选择「退出」。
+
+> 运行时 Tilefold 会隐藏系统桌面图标，接管图标显示和交互。Explorer 和任务栏仍在运行。正常退出时会重新显示系统图标，即使你原先隐藏了它们。
 
 ## 现在能做什么
 
@@ -57,7 +69,7 @@ Windows 11 桌面美化工具：把桌面变成手机那样的**格子布局**�
 
 ---
 
-## 快速开始
+## 从源码构建
 
 ### 环境要求
 
@@ -98,7 +110,7 @@ ctest --test-dir build -C Debug --output-on-failure
 便携构建仍支持 CMake 3.20+；生成 per-user MSI 需 CMake 4.3+。
 默认 x64；ARM64 需安装对应 MSVC 工具链，再传 `-Architecture ARM64 -BuildDirectory build-release-arm64`。
 MSVC 运行库静态链接，使用者无需安装 Visual C++ Redistributable；其余依赖均为 Windows 系统 DLL。
-两种包只包含 `Tilefold.exe`、`README.md`、`LICENSE`，不包含开发机的分组、快捷方式、布局或日志。
+两种包包含程序、双语说明、截图和演示动图和许可证，不包含开发机的分组、快捷方式、布局或日志。
 
 发布前更新 `CMakeLists.txt` 的项目版本，运行脚本。便携版解压到可写目录后双击 exe；安装版运行 MSI 后，可从当前用户的开始菜单启动。
 在目标 Windows 版本上检查托盘、桌面控件和设置，再将 ZIP、安装程序和对应 SHA256 附到发布页。
