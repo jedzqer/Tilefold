@@ -13,6 +13,39 @@ namespace {
 
 using Microsoft::WRL::ComPtr;
 
+// Only the worker touches source metadata. Reopen a shortcut when it changes.
+struct IconSource {
+    ULONGLONG modified = 0;
+    std::wstring resource;
+    ULONGLONG resourceModified = 0;
+    int index = 0;
+};
+
+ULONGLONG ModifiedTime(const std::wstring& path) {
+    WIN32_FILE_ATTRIBUTE_DATA data{};
+    if (path.empty() || !::GetFileAttributesExW(path.c_str(), GetFileExInfoStandard, &data)) return 0;
+    return (static_cast<ULONGLONG>(data.ftLastWriteTime.dwHighDateTime) << 32) |
+           data.ftLastWriteTime.dwLowDateTime;
+}
+
+std::wstring ShortcutResource(const std::wstring& path, int& index) {
+    if (path.size() < 4 || _wcsicmp(path.c_str() + path.size() - 4, L".lnk") != 0) return {};
+    ComPtr<IShellLinkW> link;
+    ComPtr<IPersistFile> file;
+    if (FAILED(::CoCreateInstance(CLSID_ShellLink, nullptr, CLSCTX_INPROC_SERVER,
+                                  IID_PPV_ARGS(link.GetAddressOf()))) ||
+        FAILED(link.As(&file)) || FAILED(file->Load(path.c_str(), STGM_READ))) return {};
+
+    wchar_t resource[MAX_PATH]{};
+    if (FAILED(link->GetIconLocation(resource, MAX_PATH, &index)) || !resource[0]) {
+        index = 0;
+        if (link->GetPath(resource, MAX_PATH, nullptr, 0) != S_OK) return {};
+    }
+    wchar_t expanded[MAX_PATH]{};
+    const DWORD size = ::ExpandEnvironmentStringsW(resource, expanded, MAX_PATH);
+    return size && size <= MAX_PATH ? expanded : resource;
+}
+
 // HBITMAP(32bpp) -> 预乘 BGRA
 bool HBitmapToBgra(HBITMAP hbmp, std::vector<unsigned char>& out, int& width, int& height) {
     BITMAP bm{};
@@ -59,6 +92,31 @@ bool HBitmapToBgra(HBITMAP hbmp, std::vector<unsigned char>& out, int& width, in
     height = h;
     out = std::move(buf);
     return true;
+}
+
+// Shell image lists can still return old pixels after an in-place upgrade.
+bool ExtractResource(const std::wstring& file, int index, int pixels,
+                     std::vector<unsigned char>& out, int& width, int& height) {
+    const auto dot = file.find_last_of(L'.');
+    if (dot == std::wstring::npos) return false;
+    const auto ext = file.c_str() + dot;
+    if (_wcsicmp(ext, L".exe") && _wcsicmp(ext, L".ico") && _wcsicmp(ext, L".dll")) return false;
+
+    HICON icon = nullptr;
+    if (::SHDefExtractIconW(file.c_str(), index, 0, &icon, nullptr, pixels) != S_OK || !icon) return false;
+    ICONINFO info{};
+    const bool valid = ::GetIconInfo(icon, &info) && info.hbmColor &&
+                       HBitmapToBgra(info.hbmColor, out, width, height);
+    ::DestroyIcon(icon);
+    if (info.hbmMask) ::DeleteObject(info.hbmMask);
+    if (info.hbmColor) ::DeleteObject(info.hbmColor);
+    // Let the shell compose legacy icons that use a separate transparency mask.
+    if (valid) {
+        for (size_t i = 3; i < out.size(); i += 4) {
+            if (out[i]) return true;
+        }
+    }
+    return false;
 }
 
 bool ExtractIcon(const std::wstring& path, int pixels, std::vector<unsigned char>& out, int& width,
@@ -141,56 +199,63 @@ void IconStore::SetReadyCallback(std::function<void()> cb) {
     readyCallback_ = std::move(cb);
 }
 
-void IconStore::Request(const std::wstring& path) {
+void IconStore::Request(const std::wstring& path, bool force) {
     if (path.empty()) return;
     std::lock_guard<std::mutex> lock(mutex_);
-    auto it = entries_.find(path);
-    if (it != entries_.end() && (it->second.ready || !it->second.pixels.empty())) return;
-    if (it != entries_.end()) return;  // 已排队
-    entries_.emplace(path, Entry{});
+    auto& entry = entries_[path];
+    entry.force |= force;
+    if (entry.queued) return;
+    entry.queued = true;
     queue_.push_back(path);
-    // 队列里已有条目时也要唤醒
     cv_.notify_one();
 }
 
 void IconStore::WorkerLoop() {
     const HRESULT hrCo = ::CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
 
+    std::map<std::wstring, IconSource> sources;
     for (;;) {
         std::wstring path;
+        bool force = false;
         {
             std::unique_lock<std::mutex> lock(mutex_);
             cv_.wait(lock, [this] { return stop_ || !queue_.empty(); });
             if (stop_) break;
             path = queue_.front();
             queue_.pop_front();
+            auto& entry = entries_.at(path);
+            entry.queued = false;
+            force = std::exchange(entry.force, false);
         }
+
+        const auto previous = sources.find(path);
+        const auto modified = ModifiedTime(path);
+        const bool reload = force || previous == sources.end() || previous->second.modified != modified;
+        int index = reload ? 0 : previous->second.index;
+        auto resource = reload ? ShortcutResource(path, index) : previous->second.resource;
+        const auto resourceModified = ModifiedTime(resource);
+        if (!reload && resourceModified == previous->second.resourceModified) continue;
 
         std::vector<unsigned char> pixels;
         int w = 0;
         int h = 0;
-        const bool ok = ExtractIcon(path, kPixelSize, pixels, w, h);
+        const auto& file = resource.empty() ? path : resource;
+        const bool ok = ExtractResource(file, index, kPixelSize, pixels, w, h) ||
+                        ExtractIcon(path, kPixelSize, pixels, w, h);
+
+        if (!ok) continue;
+        sources[path] = {modified, std::move(resource), resourceModified, index};
 
         std::function<void()> notify;
         {
             std::lock_guard<std::mutex> lock(mutex_);
-            auto it = entries_.find(path);
-            if (it != entries_.end()) {
-                if (ok) {
-                    it->second.ready = true;
-                    it->second.width = w;
-                    it->second.height = h;
-                    it->second.pixels = std::move(pixels);
-                } else {
-                    // 失败也要留个"已处理"的标记，避免每次重绘都重新排队重试
-                    it->second.ready = false;
-                    it->second.width = 0;
-                    it->second.height = 0;
-                }
-            }
+            auto& entry = entries_.at(path);
+            entry.width = w;
+            entry.height = h;
+            entry.pixels = std::move(pixels);
             notify = readyCallback_;
         }
-        if (ok && notify) notify();
+        if (notify) notify();
     }
 
     if (SUCCEEDED(hrCo)) ::CoUninitialize();
@@ -208,8 +273,7 @@ ID2D1Bitmap* IconStore::Bitmap(ID2D1DeviceContext* ctx, const std::wstring& path
         auto it = entries_.find(path);
         if (it == entries_.end()) return nullptr;
         Entry& e = it->second;
-        if (e.bitmap) return e.bitmap.Get();
-        if (!e.ready || e.pixels.empty()) return nullptr;
+        if (e.pixels.empty()) return e.bitmap.Get();
         w = e.width;
         h = e.height;
         cached = nullptr;
@@ -227,7 +291,7 @@ ID2D1Bitmap* IconStore::Bitmap(ID2D1DeviceContext* ctx, const std::wstring& path
         if (FAILED(hr)) {
             tf::log::Warnf(L"图标: CreateBitmap 失败 hr=0x{:08X} {}", static_cast<unsigned>(hr),
                            path);
-            return nullptr;
+            return e.bitmap.Get();
         }
         e.bitmap = bmp;
         e.pixels.clear();
@@ -242,6 +306,7 @@ void IconStore::DropDeviceResources() {
     for (auto& [path, entry] : entries_) {
         (void)path;
         entry.bitmap.Reset();
+        entry.force = true;
     }
 }
 

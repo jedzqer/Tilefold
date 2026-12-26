@@ -50,6 +50,7 @@ constexpr UINT kNewBoxGestureMsg = WM_APP + 6;
 constexpr UINT kShellVerbMsg = WM_APP + 7;
 constexpr UINT_PTR kWatchdogTimerId = 1;
 constexpr UINT_PTR kDisplayTimerId = 2;
+constexpr UINT_PTR kIconTimerId = 3;
 constexpr UINT kWatchdogIntervalMs = 2500;
 // 分组条目的 stat 比扫桌面贵（每条一次 GetFileAttributesW，路径可能在慢盘 / 网络盘上），
 // 而“软件被卸载”这种变化晚十秒发现根本无所谓：每 4 次看门狗（~10 秒）查一轮。
@@ -286,6 +287,7 @@ bool App::Initialize() {
     tf::core::autostart::SyncIfEnabled();
 
     // 看门狗：Explorer 重启后 TaskbarCreated 偶尔会漏，兜一层
+    ::SetTimer(controlWnd_, kIconTimerId, 10000, nullptr);
     ::SetTimer(controlWnd_, kWatchdogTimerId, kWatchdogIntervalMs, nullptr);
     return true;
 }
@@ -358,6 +360,17 @@ void App::RefreshMouseHook() {
     hookInstalledAt_ = ::GetTickCount64();
 }
 
+void App::RequestIcons(bool force) {
+    // 图标先全部入队：工作线程按顺序提取，先到的先画
+    for (const tf::box::Group& g : groups_) {
+        for (const tf::box::Item& item : g.items) {
+            tf::shell::IconStore::Get().Request(item.path, force);
+        }
+    }
+    for (const auto& item : kShellIcons) tf::shell::IconStore::Get().Request(item.path, force);
+    for (const auto& item : desktopItems_) tf::shell::IconStore::Get().Request(item.path, force);
+}
+
 void App::BuildDesktopLayer() {
     if (!wheelHook_) return;
     const auto nextHost = tf::host::Find();
@@ -371,14 +384,7 @@ void App::BuildDesktopLayer() {
     desktopItems_ = tf::box::ScanDesktopItems();
     RefreshGrid();
 
-    // 图标先全部入队：工作线程按顺序提取，先到的先画
-    for (const tf::box::Group& g : groups_) {
-        for (const tf::box::Item& item : g.items) {
-            tf::shell::IconStore::Get().Request(item.path);
-        }
-    }
-    for (const auto& item : kShellIcons) tf::shell::IconStore::Get().Request(item.path);
-    for (const auto& item : desktopItems_) tf::shell::IconStore::Get().Request(item.path);
+    RequestIcons();
 
     // 新分组没有位置记录时分配一格
     bool dirty = gridDirty_;
@@ -1172,6 +1178,7 @@ void App::OnDesktopMenuRequested(POINT screenPx) {
             break;
 
         case tf::desktop_menu::DesktopCommand::Refresh:
+            RequestIcons(true);
             RestartDesktopLayer(L"右键菜单：刷新");
             break;
         case tf::desktop_menu::DesktopCommand::DesktopChanged:
@@ -1278,6 +1285,7 @@ LRESULT App::WndProc(UINT msg, WPARAM wp, LPARAM lp) {
             // 有真实图标了，整层重绘（每块面板自己缓存了位图，重绘很便宜）
             for (auto& w : folders_) w->Invalidate();
             for (auto& w : icons_) w->Invalidate();
+            if (expanded_) expanded_->Invalidate();
             return 0;
 
         case kRelayoutMsg:
@@ -1291,6 +1299,10 @@ LRESULT App::WndProc(UINT msg, WPARAM wp, LPARAM lp) {
             return 0;
 
         case WM_TIMER:
+            if (wp == kIconTimerId) {
+                if (!shuttingDown_ && !rebuilding_) RequestIcons();
+                return 0;
+            }
             if (wp == kDisplayTimerId) {
                 if (menuOpen_ || rebuilding_ || ::GetCapture()) return 0;
                 ::KillTimer(controlWnd_, kDisplayTimerId);

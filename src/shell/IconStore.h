@@ -35,7 +35,7 @@ public:
     void SetReadyCallback(std::function<void()> cb);
 
     // 幂等：同一个路径只提取一次
-    void Request(const std::wstring& path);
+    void Request(const std::wstring& path, bool force = false);
 
     // 只在 UI 线程调用。数据已到手就上传成 D2D 位图（首次调用时做）；
     // 还没好就返回 nullptr，调用方画占位色块。
@@ -53,7 +53,8 @@ private:
     IconStore& operator=(const IconStore&) = delete;
 
     struct Entry {
-        bool ready = false;
+        bool queued = false;
+        bool force = false;
         int width = 0;
         int height = 0;
         std::vector<unsigned char> pixels;  // 预乘 BGRA

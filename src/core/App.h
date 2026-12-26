@@ -49,6 +49,7 @@ private:
     LRESULT WndProc(UINT msg, WPARAM wp, LPARAM lp);
 
     bool CreateControlWindow();
+    void RequestIcons(bool force = false);
     void BuildDesktopLayer();
     void TeardownDesktopLayer();
     void RestartDesktopLayer(const wchar_t* reason);
