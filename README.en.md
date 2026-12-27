@@ -4,7 +4,7 @@
 
 **Bring phone-style folders to your Windows 11 desktop.** Group shortcuts by task and launch any visible app with one click. Dragging an icon between groups leaves the file where it is.
 
-[Portable ZIP](https://github.com/jedzqer/Tilefold/releases/download/v1.0.3/Tilefold-1.0.3-windows-x64.zip) · [MSI installer](https://github.com/jedzqer/Tilefold/releases/download/v1.0.3/Tilefold-1.0.3-windows-x64.msi) · Windows 11 x64 · 1.0.3 · [MIT](LICENSE)
+[Portable ZIP](https://github.com/jedzqer/Tilefold/releases/download/v1.0.3/Tilefold-1.0.3-windows-x64.zip) · [MSI installer](https://github.com/jedzqer/Tilefold/releases/download/v1.0.3/Tilefold-1.0.3-windows-x64.msi) · Windows 11 x64 · 1.0.3 · [MIT](LICENSE) · [Third-party notices](THIRD_PARTY_NOTICES.md)
 
 ![Desktop captures of three Tilefold groups in two sizes](docs/media/folders.png) ![Scrolling through the developer tools folder and moving away to return to the first row](docs/media/scroll.gif)
 

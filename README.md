@@ -6,7 +6,7 @@
 
 把编辑器、终端和浏览器收进「开发」，把播放器和游戏放进「下班」。常用图标直接点，偶尔用的滚一滚就能找到。随时拖动图标重新分组，文件始终留在原处。
 
-[下载便携版 ZIP](https://github.com/jedzqer/Tilefold/releases/download/v1.0.3/Tilefold-1.0.3-windows-x64.zip) · [下载安装版 MSI](https://github.com/jedzqer/Tilefold/releases/download/v1.0.3/Tilefold-1.0.3-windows-x64.msi) · Windows 11 x64 · 1.0.3 · [MIT](LICENSE)
+[下载便携版 ZIP](https://github.com/jedzqer/Tilefold/releases/download/v1.0.3/Tilefold-1.0.3-windows-x64.zip) · [下载安装版 MSI](https://github.com/jedzqer/Tilefold/releases/download/v1.0.3/Tilefold-1.0.3-windows-x64.msi) · Windows 11 x64 · 1.0.3 · [MIT](LICENSE) · [第三方组件与资源说明](THIRD_PARTY_NOTICES.md)
 
 ![三种桌面收纳文件夹的实际效果](docs/media/folders.png)
 

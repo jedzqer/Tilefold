@@ -1,0 +1,31 @@
+name: Windows CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-2025
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Configure MSVC x64
+        run: cmake -S . -B build -A x64 -DBUILD_TESTING=ON
+      - name: Build Tilefold and tests
+        run: cmake --build build --config Release --parallel
+      - name: Run CTest
+        run: ctest --test-dir build -C Release --output-on-failure --no-tests=error
+      - name: Check packaged files
+        run: |
+          cmake --install build --config Release --prefix build/stage
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          foreach ($file in 'Tilefold.exe', 'LICENSE', 'THIRD_PARTY_NOTICES.md') {
+            if (!(Test-Path "build/stage/$file" -PathType Leaf)) { throw "Missing $file" }
+          }
