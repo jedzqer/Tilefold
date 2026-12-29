@@ -33,3 +33,10 @@ windows-11 desktop-organizer desktop-customization desktop-icons app-launcher pr
 ```md
 - [Tilefold](https://github.com/jedzqer/Tilefold) - Groups Windows 11 desktop icons into resizable folders with one-click app launching. [![Open-Source Software][oss icon]](https://github.com/jedzqer/Tilefold) ![Freeware][freeware icon] ![Freeware][freeware icon light]
 ```
+
+## 投稿记录
+
+- 2026-12-13 中国独立开发者项目列表 PR #2298 已合并：https://github.com/1c7/chinese-independent-developer/pull/2298
+- 2026-12-13 Awesome Windows PR #244（open）：https://github.com/thechampagne/awesome-windows/pull/244
+- 2026-12-29 科技爱好者周刊：https://github.com/ruanyf/weekly/issues/16446
+- 2026-12-29 HelloGitHub：https://github.com/521xueweihan/HelloGitHub/issues/5517
